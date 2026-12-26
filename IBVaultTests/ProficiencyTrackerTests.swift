@@ -5,6 +5,14 @@ import Foundation
 
 @Suite("ProficiencyTracker Tests")
 struct ProficiencyTrackerTests {
+    @Test func weakTopicsAreDistinctAcrossCards() {
+        let subject = Subject(name: "Biology", level: "HL", accentColorHex: "10B981")
+        subject.cards = ["Cell Biology", "cell biology ", "DNA", " "].map {
+            StudyCard(topicName: $0, front: "Question", back: "Answer")
+        }
+        #expect(ProficiencyTracker.uniqueWeakTopicNames(for: subject) == ["Cell Biology", "DNA"])
+    }
+
 
     @Test("First successful recall earns partial mastery before a proficiency milestone")
     func firstRecallEarnsMastery() throws {

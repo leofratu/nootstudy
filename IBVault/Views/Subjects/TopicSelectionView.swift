@@ -4,8 +4,15 @@ struct TopicSelectionView: View {
     let subject: Subject
     @Binding var selection: Set<CardTopicSelection>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var collapsed: Set<String> = []
     @State private var search = ""
     @State private var expanded: Set<String> = []
+
+    static func togglingUnit(_ names: Set<String>, in selection: Set<CardTopicSelection>) -> Set<CardTopicSelection> {
+        let whole = Set(names.map { CardTopicSelection(topic: $0) })
+        let other = selection.filter { !names.contains($0.topic) }
+        return whole.isSubset(of: selection) ? other : other.union(whole)
+    }
 
     private var curriculum: [CurriculumUnit] {
         SyllabusSeeder.curriculum(for: subject.name, level: subject.level)
@@ -41,15 +48,32 @@ struct TopicSelectionView: View {
                         let visible = unit.topics.filter(matches)
                         if !visible.isEmpty {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(unit.name)
-                                    .font(.headline)
-                                    .foregroundStyle(IBColors.ink)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(9)
-                                    .background(IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
-                                    .padding(.bottom, 4)
-                                ForEach(visible, id: \.name) { topic in
-                                    topicRow(topic)
+                                let names = Set(visible.map(\.name))
+                                let allSelected = visible.allSatisfy { selection.contains(CardTopicSelection(topic: $0.name)) }
+                                let open = !collapsed.contains(unit.name) || !search.isEmpty
+                                HStack {
+                                    Button {
+                                        if open { collapsed.insert(unit.name) } else { collapsed.remove(unit.name) }
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "chevron.right").font(.caption.bold())
+                                                .rotationEffect(.degrees(open ? 90 : 0))
+                                            Text(unit.name).font(.headline)
+                                            Spacer()
+                                        }.contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!search.isEmpty)
+                                    if search.isEmpty {
+                                        Button(allSelected ? "Clear unit" : "Select unit") {
+                                            selection = Self.togglingUnit(names, in: selection)
+                                        }.buttonStyle(.link).font(.callout).fixedSize()
+                                    }
+                                }
+                                .padding(10)
+                                .background(IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
+                                if open {
+                                    ForEach(visible, id: \.name) { topic in topicRow(topic) }
                                 }
                             }
                         }
@@ -58,6 +82,7 @@ struct TopicSelectionView: View {
             }
         }
         .foregroundStyle(IBColors.ink)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: collapsed)
     }
 
     private func topicRow(_ topic: CurriculumTopic) -> some View {
@@ -107,6 +132,7 @@ struct TopicSelectionView: View {
                 }
             }
             .padding(.leading, 8).padding(.trailing, 2).padding(.vertical, 3)
+            .background(selected || partialCount > 0 ? IBColors.accent.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .hoverHighlight()
 
             if expanded.contains(topic.name) || (!search.isEmpty && !topic.name.localizedCaseInsensitiveContains(search)) {

@@ -297,7 +297,7 @@ struct StudyGuideView: View {
     private func buildGuidePrompt(mode: GuideMode) -> String {
         let subjectContext: String
         if let s = subject {
-            let weak = ProficiencyTracker.weakTopics(for: s).map(\.topicName).joined(separator: ", ")
+            let weak = ProficiencyTracker.uniqueWeakTopicNames(for: s).joined(separator: ", ")
             let mastery = Int(ProficiencyTracker.masteryPercentage(for: s) * 100)
             let gradeInfo = s.grades.sorted { $0.date > $1.date }.prefix(3).map { "\($0.component): \($0.score)/7" }.joined(separator: ", ")
             subjectContext = """

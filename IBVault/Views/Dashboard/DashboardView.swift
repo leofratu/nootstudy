@@ -15,10 +15,8 @@ struct DashboardView: View {
     @Query private var academicMappings: [AcademicAssessmentMapping]
     @Query private var academicReports: [AcademicReportSnapshot]
 
-    @State private var ariaService: ARIAService
     @State private var showReview = false
     @State private var selectedSubjectForReview: Subject?
-    @State private var greetingText = ""
     @State private var cachedEvidence: [EvidenceRow] = []
     @State private var dueRefreshTask: Task<Void, Never>?
 
@@ -48,10 +46,6 @@ struct DashboardView: View {
 
     private var newCardsCount: Int {
         queueManager.newCardCount
-    }
-
-    init() {
-        _ariaService = State(initialValue: ARIAServiceFactory.make())
     }
 
     var body: some View {
@@ -97,13 +91,6 @@ struct DashboardView: View {
 
     private func recomputeDueCards() {
         queueManager.ensureLoaded(context: context)
-        updateGreeting()
-    }
-
-    private func updateGreeting() {
-        let readyCount: Int = queueManager.totalDueCount
-        let greeting: String = ariaService.generateGreeting(readyCount: readyCount, deferredCount: queueManager.deferredDueCount)
-        greetingText = greeting
     }
 
     private var dashboardHeader: some View {
@@ -142,10 +129,6 @@ struct DashboardView: View {
             return "Pick a topic, make a set, and build your understanding."
         }
         return "Your queue is clear. Use the time to plan your next focused session."
-    }
-
-    private var subjectCountWithDue: Int {
-        Set(dueCards.compactMap { $0.subject?.id }).count
     }
 
     private var evidenceRows: [EvidenceRow] {
@@ -250,7 +233,7 @@ struct DashboardView: View {
         let upcoming = plans.filter { !$0.isFollowUpReview && ($0.isActive || $0.isUpcoming) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Up next").font(IBTypography.sectionTitle)
+                Label("Up next", systemImage: "calendar").font(IBTypography.sectionTitle)
                 Spacer()
                 NavigationLink("Calendar") { StudyPlannerView() }.buttonStyle(.link)
             }
@@ -264,6 +247,9 @@ struct DashboardView: View {
                         Capsule().fill(IBColors.subjectColor(for: plan.subjectName)).frame(width: 4, height: 40)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(plan.subjectName).font(.headline)
+                            if !plan.selectionSummary.isEmpty {
+                                Text(plan.selectionSummary).font(.callout).lineLimit(1).help(plan.selectionSummary)
+                            }
                             Text("\(plan.scheduledTimeFormatted) · \(plan.durationMinutes) min")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
@@ -277,25 +263,21 @@ struct DashboardView: View {
             }
         }
         .padding(20)
-        .surfaceCard()
     }
 
     private var focusGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 294), spacing: 16, alignment: .top)], spacing: 16) {
-            nextPlans
-            reviewFocus
+        VStack(spacing: 16) {
+            StudyPanelPair { nextPlans } right: { reviewFocus }
             workspaceSignal
         }
     }
 
     private var reviewFocus: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StudioSectionHeader(
-                "Review queue",
-                subtitle: dueCards.isEmpty ? nil : "Pick a subject, or start with everything",
-                symbol: "brain.head.profile"
-            ) {
-                EmptyView()
+            HStack {
+                Label("Review queue", systemImage: "rectangle.stack").font(IBTypography.sectionTitle)
+                Spacer()
+                Text("\(dueCards.count) ready").font(.callout).foregroundStyle(.secondary)
             }
 
             if dueCards.isEmpty {
@@ -319,7 +301,6 @@ struct DashboardView: View {
             }
         }
         .padding(20)
-        .surfaceCard()
     }
 
     private var subjectsWithDueCards: [Subject] {
@@ -329,49 +310,32 @@ struct DashboardView: View {
     }
 
     private var workspaceSignal: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            StudioSectionHeader(
-                "Coach's note",
-                symbol: "sparkles"
-            ) {
-                EmptyView()
-            }
-            Text(studySignalText)
-                .font(IBTypography.body13)
-                .foregroundStyle(IBColors.inkSecondary)
-                .lineSpacing(2)
-                .textSelection(.enabled)
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles").font(.title3).foregroundStyle(IBColors.accent)
+            Text(studySignalText).font(.body).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            NavigationLink("Ask ARIA") { ARIAChatView() }.buttonStyle(.link)
         }
-        .padding(20)
-        .surfaceCard()
+        .padding(16)
+        .background(IBColors.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var studySignalText: String {
-        let trimmed = greetingText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return trimmed }
-        if let fallback = fallbackStudySignal { return fallback }
-        return "Choose a subject to start studying."
-    }
-
-    private var fallbackStudySignal: String? {
         if queueManager.remainingDailyAllowance == 0 {
             return "Your review limit resets tomorrow."
         }
-        if !dueCards.isEmpty {
-            let subjectCount = subjectCountWithDue
-            if subjectCount > 1 {
-                return "You have \(dueCards.count) cards ready today across \(subjectCount) subjects."
-            }
-            return "You have \(dueCards.count) cards ready to review."
+        if let card = dueCards.first(where: { !$0.topicName.isEmpty && $0.subject != nil }),
+           let subject = card.subject {
+            return "Start with \(card.topicName) in \(subject.name). Try answering from memory before checking the card."
         }
         if let weakest = evidenceRows.min(by: { $0.mastery < $1.mastery }), weakest.mastery < 0.7 {
             return "\(weakest.subject.name) is your current focus (\(Int(weakest.mastery*100))% mastery). Generate a few fresh cards or review its weakest subunit."
         }
         if let first = sortedSubjects.first {
-            return "\(first.name) is ready for a deeper dive. Create a focused session to build new recall breadth."
+            return "Choose a topic in \(first.name) for your next session."
         }
-        return nil
+        return "Choose a subject to start studying."
     }
 
     private func subjectPortfolio(evidence: [EvidenceRow]) -> some View {

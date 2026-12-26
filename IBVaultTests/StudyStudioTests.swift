@@ -100,6 +100,15 @@ struct StudyLibraryTests {
 
 @Suite("Study studio regressions")
 struct StudyStudioTests {
+    @MainActor @Test func unitSelectionReplacesPartialTopicsAndPreservesOtherUnits() {
+        let other = CardTopicSelection(topic: "Other", subtopic: "One")
+        let partial = CardTopicSelection(topic: "Water", subtopic: "Polarity")
+        let names: Set<String> = ["Water", "DNA"]
+        let full = TopicSelectionView.togglingUnit(names, in: [partial, other])
+        #expect(full == [other, CardTopicSelection(topic: "Water"), CardTopicSelection(topic: "DNA")])
+        #expect(TopicSelectionView.togglingUnit(names, in: full) == [other])
+    }
+
     @MainActor
     @Test func batchGenerationPreservesScopeAndFormatWithoutPersisting() async throws {
         let schema = Schema([Subject.self, StudyCard.self, Grade.self])

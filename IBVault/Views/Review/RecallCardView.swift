@@ -23,22 +23,27 @@ struct RecallCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 12) {
+                Image(systemName: card.cardStyle.symbol).font(.title2)
+                    .frame(width: 38, height: 38).background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(card.topicName).font(.headline).lineLimit(2)
+                    Text(card.topicName).font(.title3.bold()).lineLimit(2)
                     Text("\(card.cardStyle.label) · \(card.difficulty.rawValue)")
-                        .font(.callout).foregroundStyle(IBColors.inkSecondary)
+                        .font(.callout).foregroundStyle(.white.opacity(0.82))
                 }
                 Spacer()
                 if showMasteryPercent {
                     let mastery = Int((ProficiencyTracker.masteryValue(for: card) * 100).rounded())
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text("\(mastery)% mastery").font(.callout.weight(.semibold)).foregroundStyle(IBColors.accent)
-                        Text(card.proficiency.stageName).font(.caption).foregroundStyle(IBColors.inkSecondary)
+                        Text("\(mastery)% mastery").font(.callout.weight(.semibold)).foregroundStyle(.white)
+                        Text(card.proficiency.stageName).font(.caption).foregroundStyle(.white.opacity(0.82))
                     }
                     .fixedSize()
                 }
             }
-            Divider()
+            .foregroundStyle(.white)
+            .padding(20)
+            .background(IBGradient.studyHeader)
+            .padding(.horizontal, -24).padding(.top, -24)
             FormattedMessageContent(text: prompt)
                 .font(.system(size: 20, weight: .medium))
                 .textSelection(.enabled)
@@ -96,7 +101,9 @@ struct RecallCardView: View {
         .foregroundStyle(IBColors.ink)
         .padding(24)
         .frame(maxWidth: .infinity, minHeight: 320, alignment: .topLeading)
-        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 18))
+        .background(IBColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.06), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: revealed)
         .animation(reduceMotion ? nil : IBAnimation.page, value: selectedChoice)
         .animation(reduceMotion ? nil : IBAnimation.page, value: showHint)
@@ -117,12 +124,12 @@ struct RecallCardView: View {
         return Button {
             selectedChoice = choice
         } label: {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 Text(String(UnicodeScalar(65 + index)!)).font(IBTypography.mono)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 32, height: 32)
                     .foregroundStyle((revealed && correct) || selected ? tint : IBColors.ink)
                     .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                Text(choice).font(IBTypography.body).multilineTextAlignment(.leading)
+                Text(choice).font(.system(size: 15, weight: .medium)).foregroundStyle(selected || (revealed && correct) ? tint : IBColors.ink).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 if revealed && (correct || selected) {
                     Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
@@ -132,10 +139,10 @@ struct RecallCardView: View {
             }
             .foregroundStyle(tint)
             .padding(12)
-            .background((revealed && correct) || selected ? tint.opacity(0.08) : IBColors.canvas, in: RoundedRectangle(cornerRadius: IBRadius.md))
+            .background((revealed && correct) || selected ? tint.opacity(0.08) : IBColors.surface, in: RoundedRectangle(cornerRadius: IBRadius.md))
             .overlay {
                 RoundedRectangle(cornerRadius: IBRadius.md)
-                    .strokeBorder((revealed && correct) || selected ? tint : IBColors.border, lineWidth: 1)
+                    .strokeBorder((revealed && correct) || selected ? tint : IBColors.border, lineWidth: selected || (revealed && correct) ? 2 : 1)
             }
             .contentShape(Rectangle())
             .hoverHighlight(cornerRadius: IBRadius.md)

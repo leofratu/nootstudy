@@ -83,10 +83,10 @@ struct AnalyticsView: View {
         return rows
     }
 
-    private var retentionRows: [(date: Date, rate: Double)] {
+    private var retentionRows: [(date: Date, rate: Double, count: Int)] {
         let grouped = Dictionary(grouping: filteredReviewSessions) { IBLocalClock.calendar.startOfDay(for: $0.timestamp) }
         return grouped.keys.sorted(by: >).map { date in
-            (date: date, rate: ProficiencyTracker.retentionRate(from: grouped[date] ?? []))
+            (date: date, rate: ProficiencyTracker.retentionRate(from: grouped[date] ?? []), count: grouped[date]?.count ?? 0)
         }
     }
 
@@ -115,7 +115,7 @@ struct AnalyticsView: View {
                     reports: reports,
                     workSessions: studySessions
                 ).blendedMastery ?? 0,
-                weakTopics: ProficiencyTracker.weakTopics(for: $0)
+                weakTopics: ProficiencyTracker.uniqueWeakTopicNames(for: $0)
             ) }
     }
 
@@ -151,14 +151,7 @@ struct AnalyticsView: View {
 
                     consistencyCard
 
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)],
-                        alignment: .leading,
-                        spacing: 16
-                    ) {
-                        subjectBreakdownCard
-                        retentionCard
-                    }
+                    StudyPanelPair { subjectBreakdownCard } right: { retentionCard }
 
                     rankCard
 
@@ -296,7 +289,7 @@ struct AnalyticsView: View {
         let rows = subjectBreakdownRows
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Subjects")
+                Label("Subject mastery", systemImage: "books.vertical")
                     .font(IBTypography.sectionTitle)
             }
 
@@ -327,7 +320,7 @@ struct AnalyticsView: View {
                         MasteryBar(progress: row.mastery, height: 5, color: color)
 
                         if !weak.isEmpty {
-                            Text("Review \(weak.prefix(2).map(\.topicName).joined(separator: ", "))")
+                            Text("Review \(weak.prefix(2).joined(separator: ", "))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -341,18 +334,21 @@ struct AnalyticsView: View {
             }
         }
         .padding(20)
-        .surfaceCard()
     }
 
     // MARK: - Retention
+    @State private var showAllDays = false
     private var retentionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let days = retentionRows
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Daily retention")
+                Label("Daily retention", systemImage: "brain.head.profile")
                     .font(IBTypography.sectionTitle)
+                Spacer()
+                if days.count > 7 { Button(showAllDays ? "Show less" : "All days") { showAllDays.toggle() }.buttonStyle(.link) }
             }
 
-            if retentionRows.isEmpty {
+            if days.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.line.uptrend.xyaxis")
                         .font(.title)
@@ -364,11 +360,12 @@ struct AnalyticsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             } else {
-                ForEach(retentionRows, id: \.date) { row in
+                ForEach(days.prefix(showAllDays ? days.count : 7), id: \.date) { row in
                     HStack {
                         Text(row.date, format: .dateTime.weekday(.abbreviated).day())
                             .font(.callout)
                             .frame(width: 60, alignment: .leading)
+                        Text("\(row.count) \(row.count == 1 ? "card" : "cards")").font(.caption).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
                         MasteryBar(
                             progress: row.rate,
                             height: 8,
@@ -384,7 +381,6 @@ struct AnalyticsView: View {
             }
         }
         .padding(20)
-        .surfaceCard()
     }
 
     private func retentionColor(_ rate: Double) -> Color {
@@ -399,5 +395,5 @@ struct AnalyticsView: View {
 private struct SubjectBreakdownRow {
     let subject: Subject
     let mastery: Double
-    let weakTopics: [StudyCard]
+    let weakTopics: [String]
 }
