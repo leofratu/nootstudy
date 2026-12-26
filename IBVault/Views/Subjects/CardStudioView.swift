@@ -100,33 +100,41 @@ struct CardStudioView: View {
         let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 28))
         return VStack(alignment: .leading, spacing: 24) {
-            let headingLayout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                : AnyLayout(HStackLayout(spacing: 16))
-            headingLayout {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Build a practice set").font(.title2.bold())
-                    Text("\(selection.count) selected  ·  \(formats.count) \(formats.count == 1 ? "format" : "formats")  ·  \(options.count) cards")
-                        .font(.callout.weight(.medium)).monospacedDigit()
-                        .contentTransition(.numericText())
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Picker("Subject", selection: $subjectID) {
-                    Text("Choose a subject").tag(Optional<UUID>.none)
-                    ForEach(subjects) { subject in
-                        Text("\(subject.name) · \(subject.level)").tag(Optional(subject.id))
+            let columns = max(1, min(subjects.count, Int(width / 185)))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+                ForEach(subjects) { course in
+                    let active = course.id == subjectID
+                    Button {
+                        guard !active else { return }
+                        subjectID = course.id
+                        selection.removeAll()
+                        savedMessage = nil
+                        issues = []
+                    } label: {
+                        HStack(spacing: 10) {
+                            Capsule().fill(active ? Color.white : Color(hex: course.accentColorHex))
+                                .frame(width: 4, height: 30)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(course.name).font(.headline).lineLimit(2)
+                                Text("\(course.level)  ·  \(SyllabusSeeder.curriculum(for: course.name, level: course.level).count) units")
+                                    .font(.callout).foregroundStyle(active ? Color.white.opacity(0.84) : IBColors.inkSecondary)
+                            }
+                            Spacer(minLength: 0)
+                            if active { Image(systemName: "checkmark.circle.fill") }
+                        }
+                        .foregroundStyle(active ? Color.white : IBColors.ink)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                        .background {
+                            if active { IBGradient.studyHeader } else { IBColors.surface }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                }
-                .labelsHidden().controlSize(.large)
-                .frame(maxWidth: 240)
-                .padding(5)
-                .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 10))
-                .onChange(of: subjectID) { previous, _ in
-                    if previous != nil { selection.removeAll(); savedMessage = nil; issues = [] }
+                    .buttonStyle(IBPressStyle())
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .padding(20)
-            .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
+            .animation(reduceMotion ? nil : IBAnimation.page, value: subjectID)
             layout {
                 if let subject {
                     ScrollView {
@@ -134,7 +142,7 @@ struct CardStudioView: View {
                             .id(subject.id).padding(20)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: narrow ? 360 : 720)
+                    .frame(height: narrow ? 410 : 684)
                     .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
                 } else {
                     ContentUnavailableView("Choose a subject", systemImage: "books.vertical",
@@ -144,7 +152,7 @@ struct CardStudioView: View {
                 configuration
                     .padding(18)
                     .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .frame(width: narrow ? nil : 366, alignment: .leading)
+                    .frame(width: narrow ? nil : 380, alignment: .leading)
             }
         }
         .animation(reduceMotion ? nil : IBAnimation.page, value: formats)
@@ -168,17 +176,37 @@ struct CardStudioView: View {
 
     private var configuration: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Card settings", systemImage: "slider.horizontal.3").font(IBTypography.sectionTitle)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Answer style").font(IBTypography.headline)
-                Picker("Answer style", selection: $options.tone) {
-                    ForEach(CardTone.allCases) { Text($0.label).tag($0) }
+            HStack {
+                Text("Practice set").font(.title3.bold())
+                Spacer()
+                Text("\(formats.count) \(formats.count == 1 ? "format" : "formats")").font(.callout.monospacedDigit()).foregroundStyle(IBColors.inkSecondary)
+            }
+            CardCountControl(count: $options.count)
+            HStack(spacing: 6) {
+                ForEach([5, 10, 15, 20, 30, 50], id: \.self) { value in
+                    Button { options.count = value } label: {
+                        Text("\(value)").font(.callout.weight(.semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 7)
+                            .foregroundStyle(options.count == value ? Color.white : IBColors.ink)
+                            .background(options.count == value ? IBColors.accentFill : IBColors.surfaceRaised,
+                                        in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .buttonStyle(IBPressStyle())
+                    .accessibilityLabel("\(value) cards")
                 }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Answer style").font(IBTypography.headline)
+                    Spacer()
+                    Picker("Answer style", selection: $options.tone) {
+                        ForEach(CardTone.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 160)
+                }
                 Text(options.tone.summary)
                     .font(IBTypography.caption).foregroundStyle(IBColors.inkSecondary)
-                CardCountControl(count: $options.count)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Card formats").font(IBTypography.headline)
@@ -187,7 +215,8 @@ struct CardStudioView: View {
                         if formats.contains(style) { formats.remove(style) } else { formats.insert(style) }
                     } label: {
                         HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 1) {
+                            Image(systemName: style.symbol).font(.title2).frame(width: 28)
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(style.label).font(.system(size: 13, weight: .medium))
                                 Text(style.shortDescription).font(IBTypography.caption).foregroundStyle(IBColors.inkSecondary)
                             }
@@ -197,6 +226,7 @@ struct CardStudioView: View {
                         .foregroundStyle(formats.contains(style) ? IBColors.accent : IBColors.ink)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(formats.contains(style) ? IBColors.highlight : IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: IBRadius.md))
+                        .overlay { RoundedRectangle(cornerRadius: IBRadius.md).strokeBorder(formats.contains(style) ? IBColors.accent : Color.clear) }
                         .contentShape(Rectangle())
                         .hoverHighlight(cornerRadius: IBRadius.md)
                     }.buttonStyle(IBPressStyle())
@@ -226,7 +256,7 @@ struct CardStudioView: View {
                     }
                 }
                 Button(action: generate) {
-                    Text(reuseExisting ? "Prepare \(options.count) cards" : "Generate \(options.count) new cards")
+                    Label(reuseExisting ? "Prepare \(options.count) cards" : "Generate \(options.count) new cards", systemImage: "sparkles")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())

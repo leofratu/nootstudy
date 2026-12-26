@@ -193,6 +193,15 @@ nonisolated enum ProficiencyTracker {
         }
     }
     
+    static func uniqueWeakTopicNames(for subject: Subject) -> [String] {
+        var seen = Set<String>()
+        return weakTopics(for: subject).compactMap { card in
+            let name = card.topicName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, seen.insert(name.lowercased()).inserted else { return nil }
+            return name
+        }
+    }
+
     static func weakTopics(for subject: Subject) -> [StudyCard] {
         subject.cards
             .filter { $0.proficiency == .novice || $0.proficiency == .developing }

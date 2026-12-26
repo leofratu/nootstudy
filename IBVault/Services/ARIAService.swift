@@ -1130,7 +1130,7 @@ class ARIAService {
             throw NSError(domain: "ARIAService", code: 15, userInfo: [NSLocalizedDescriptionKey: "ARIA could not find the subject to assign that study session."])
         }
 
-        let topics = Array(uniqueWeakTopicNames(for: subject).prefix(2))
+        let topics = Array(ProficiencyTracker.uniqueWeakTopicNames(for: subject).prefix(2))
         guard !topics.isEmpty else {
             throw NSError(domain: "ARIAService", code: 16, userInfo: [NSLocalizedDescriptionKey: "ARIA could not find a weak topic to build that study session around."])
         }
@@ -1176,7 +1176,7 @@ class ARIAService {
 
         let requestedTopics = sanitizedTopics(action.topics, subjectName: subject.name, subjectLevel: subject.level)
         let topics = requestedTopics.isEmpty
-            ? Array(uniqueWeakTopicNames(for: subject).prefix(2))
+            ? Array(ProficiencyTracker.uniqueWeakTopicNames(for: subject).prefix(2))
             : requestedTopics
         guard !topics.isEmpty else {
             throw NSError(domain: "ARIAService", code: 13, userInfo: [NSLocalizedDescriptionKey: "ARIA could not determine which topics to review."])
@@ -1290,7 +1290,7 @@ class ARIAService {
             throw NSError(domain: "ARIAService", code: 4, userInfo: [NSLocalizedDescriptionKey: "Choose a saved subject for these cards."])
         }
         let requested = sanitizedTopics(action.topics, subjectName: subject.name, subjectLevel: subject.level)
-        let topics = requested.isEmpty ? Array(uniqueWeakTopicNames(for: subject).prefix(1)) : requested
+        let topics = requested.isEmpty ? Array(ProficiencyTracker.uniqueWeakTopicNames(for: subject).prefix(1)) : requested
         let scopes = topics.flatMap { topic -> [CardTopicSelection] in
             let subtopics = sanitizedSubtopics(action.subtopics, subjectName: subject.name, subjectLevel: subject.level, topics: [topic])
             return subtopics.isEmpty ? [.init(topic: topic)] : subtopics.map { .init(topic: topic, subtopic: $0) }
@@ -3343,7 +3343,7 @@ class ARIAService {
 
         var topicNames = Array(primary.matchedTopics.prefix(4))
         if topicNames.isEmpty && queryProfile.intent != .general {
-            topicNames = Array(uniqueWeakTopicNames(for: primary.subject).prefix(3))
+            topicNames = Array(ProficiencyTracker.uniqueWeakTopicNames(for: primary.subject).prefix(3))
         }
         if topicNames.isEmpty {
             let recentTopics = primary.subject.cards
@@ -3394,7 +3394,7 @@ class ARIAService {
             .flatMap { ProgressEvidenceService.masteryBySubject(subjects: [subject], context: $0)[subject.id] }
             ?? ProficiencyTracker.masteryPercentage(for: subject)
         let masteryPercent = Int(mastery * 100)
-        let weakTopics = uniqueWeakTopicNames(for: subject).prefix(4)
+        let weakTopics = ProficiencyTracker.uniqueWeakTopicNames(for: subject).prefix(4)
         let mentionedTopics = matchedTopics(for: subject, keywords: queryProfile.keywords).prefix(3)
         let recentGrades = subject.grades.sorted { $0.date > $1.date }.prefix(3)
         let recentWindowStart = Calendar.current.date(byAdding: .day, value: -14, to: now) ?? now
@@ -3447,21 +3447,6 @@ class ARIAService {
         return lines
     }
 
-    private func uniqueWeakTopicNames(for subject: Subject) -> [String] {
-        var seen = Set<String>()
-        var topics: [String] = []
-
-        for card in ProficiencyTracker.weakTopics(for: subject) {
-            let name = card.topicName.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty else { continue }
-            let key = name.lowercased()
-            guard !seen.contains(key) else { continue }
-            seen.insert(key)
-            topics.append(name)
-        }
-
-        return topics
-    }
 
     private func matchedTopics(for subject: Subject, keywords: Set<String>) -> [String] {
         guard !keywords.isEmpty else { return [] }
@@ -3602,7 +3587,7 @@ class ARIAService {
         case .performanceReview:
             score += subject.grades.isEmpty ? 0 : 18
         case .flashcards, .quiz, .explanation:
-            score += min(uniqueWeakTopicNames(for: subject).count * 3, 15)
+            score += min(ProficiencyTracker.uniqueWeakTopicNames(for: subject).count * 3, 15)
         case .general:
             break
         }
@@ -3700,29 +3685,6 @@ class ARIAService {
 
     private func containsAny(_ text: String, phrases: [String]) -> Bool {
         phrases.contains { text.contains($0) }
-    }
-
-    // MARK: - Greeting
-
-    func generateGreeting(readyCount: Int, deferredCount: Int) -> String {
-        let now = Date()
-        let hour = Calendar.current.component(.hour, from: now)
-        let timeGreeting: String
-        if hour < 12 { timeGreeting = "Good morning" }
-        else if hour < 18 { timeGreeting = "Good afternoon" }
-        else { timeGreeting = "Good evening" }
-
-        if readyCount > 0 {
-            if deferredCount > 0 {
-                return "\(timeGreeting). \(readyCount) cards are ready today; \(deferredCount) more are safely deferred."
-            }
-            return "\(timeGreeting). \(readyCount) cards are ready for a focused review."
-        }
-
-        if deferredCount > 0 {
-            return "\(timeGreeting). Today's review allowance is complete; the remaining backlog can wait."
-        }
-        return "\(timeGreeting). You're caught up, so there is no review pressure right now."
     }
 
     // MARK: - Review Session Recording

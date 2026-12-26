@@ -528,3 +528,22 @@ struct SecondaryButtonStyle: ButtonStyle {
         )
     }
 }
+
+struct StudyPanelPair<Left: View, Right: View>: View {
+    @ViewBuilder let left: Left
+    @ViewBuilder let right: Right
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                left.frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).surfaceCard()
+                right.frame(minWidth: 310, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).surfaceCard()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 16) {
+                left.frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
+                right.frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
+            }
+        }
+    }
+}
