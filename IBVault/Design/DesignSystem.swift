@@ -232,6 +232,11 @@ struct IBShadow {
 
 // MARK: - Gradients — flat, no gradients except where explicitly allowed
 struct IBGradient {
+    static let studyHeader = LinearGradient(
+        colors: [Color(red: 0.10, green: 0.17, blue: 0.43), Color(red: 0.14, green: 0.28, blue: 0.78)],
+        startPoint: .leading, endPoint: .trailing
+    )
+
     static var accent: LinearGradient {
         LinearGradient(colors: [IBColors.accentFill, IBColors.accentFill], startPoint: .top, endPoint: .bottom)
     }

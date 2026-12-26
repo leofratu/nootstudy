@@ -109,8 +109,6 @@ struct StudioSectionHeader<Trailing: View>: View {
     }
 }
 
-/// A number with its label. Deliberately not a card: a row of these reads as
-/// one sentence of facts instead of four more boxes.
 struct StudioMetricTile: View {
     let value: String
     let label: String
@@ -134,17 +132,18 @@ struct StudioMetricTile: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).foregroundStyle(tint ?? IBColors.accent).accessibilityHidden(true)
+                Text(label).foregroundStyle(IBColors.inkSecondary).lineLimit(2)
+            }
+            .font(.system(size: 12, weight: .semibold))
             Text(value)
                 .font(IBTypography.stat)
                 .foregroundStyle(IBColors.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
-            Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(IBColors.inkSecondary)
-                .lineLimit(1)
             if let detail {
                 Text(detail)
                     .font(IBTypography.caption11)

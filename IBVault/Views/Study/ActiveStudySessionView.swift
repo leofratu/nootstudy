@@ -13,6 +13,8 @@ struct ActiveStudySessionView: View {
     @Query private var subjects: [Subject]
     @Query(sort: \StudySession.endDate, order: .reverse) private var recentStudySessions: [StudySession]
 
+    @Namespace private var tabHighlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sessionStartDate = Date()
     @State private var didStartSession = false
     @State private var sessionControlStatus: String?
@@ -300,12 +302,13 @@ struct ActiveStudySessionView: View {
 
             HStack(spacing: 0) {
                 sessionTabBar
-                    .frame(width: 184)
-                    .background(IBColors.canvasDeep)
+                    .frame(width: 178)
+                    .background(IBColors.surface)
+                Divider()
 
                 panelContent
                     .id(selectedTab)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 5)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(IBColors.canvas)
             }
@@ -317,8 +320,8 @@ struct ActiveStudySessionView: View {
                 .padding(.vertical, 10)
                 .background(IBColors.surface)
         }
-        .animation(IBAnimation.page, value: selectedTab)
-        .animation(IBAnimation.smooth, value: sessionControlStatus)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: selectedTab)
+        .animation(reduceMotion ? nil : IBAnimation.smooth, value: sessionControlStatus)
     }
 
     private func prepareFlashcardsIfRequested() {
@@ -351,13 +354,14 @@ struct ActiveStudySessionView: View {
     private var sessionHeader: some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(plan.subjectName)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(IBColors.ink)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
                     Text(plan.selectionSummary)
-                        .font(IBTypography.caption)
-                        .foregroundStyle(IBColors.inkSecondary)
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.86))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(plan.selectionSummary)
@@ -386,8 +390,9 @@ struct ActiveStudySessionView: View {
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20)
-            .frame(height: 54)
-            .background(IBColors.surface)
+            .frame(height: 72)
+            .background(IBGradient.studyHeader)
+            .environment(\.colorScheme, .dark)
 
             SessionTimeLine(startDate: sessionStartDate, durationMinutes: plan.durationMinutes)
 
@@ -423,7 +428,7 @@ struct ActiveStudySessionView: View {
     // MARK: - Tab Bar
 
     private var sessionTabBar: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 3) {
             ForEach(SessionTab.allCases, id: \.self) { tab in
                 Button {
                     selectedTab = tab
@@ -434,8 +439,8 @@ struct ActiveStudySessionView: View {
                             .foregroundStyle(selectedTab == tab ? IBColors.accent : IBColors.inkTertiary)
                             .frame(width: 18)
                         Text(tab.rawValue)
-                            .font(.system(size: 13, weight: selectedTab == tab ? .medium : .regular))
-                            .foregroundStyle(selectedTab == tab ? IBColors.ink : IBColors.inkSecondary)
+                            .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .regular))
+                            .foregroundStyle(selectedTab == tab ? IBColors.accent : IBColors.inkSecondary)
                         Spacer(minLength: 0)
                         if tab == .flashcards && !generatedCards.isEmpty {
                             Text("\(generatedCards.count)")
@@ -444,15 +449,19 @@ struct ActiveStudySessionView: View {
                         }
                     }
                     .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: IBRadius.sm)
-                            .fill(selectedTab == tab ? IBColors.ink.opacity(0.07) : Color.clear)
-                    )
+                    .frame(maxWidth: .infinity, minHeight: 35, alignment: .leading)
+                    .background {
+                        if selectedTab == tab {
+                            RoundedRectangle(cornerRadius: 9)
+                                .fill(IBColors.accent.opacity(0.1))
+                                .matchedGeometryEffect(id: "tab", in: tabHighlight)
+                        }
+                    }
                     .contentShape(Rectangle())
                     .hoverHighlight()
                 }
                 .buttonStyle(IBPressStyle())
+                .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
             }
 
             if let nextTask {
@@ -478,7 +487,9 @@ struct ActiveStudySessionView: View {
                     .help("Open this step")
                 }
                 .padding(.horizontal, 8)
-                .padding(.top, 20)
+                .padding(.vertical, 10)
+                .background(IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.top, 10)
             } else if !plan.planTasks.isEmpty {
                 Label("Plan complete", systemImage: "checkmark")
                     .font(.system(size: 12, weight: .medium))
@@ -490,7 +501,8 @@ struct ActiveStudySessionView: View {
             Spacer(minLength: 16)
 
             FocusRhythmView()
-                .padding(.horizontal, 8)
+                .padding(8)
+                .background(IBColors.canvas, in: RoundedRectangle(cornerRadius: 9))
                 .padding(.bottom, 12)
 
             if !plan.planTasks.isEmpty {
@@ -522,7 +534,7 @@ struct ActiveStudySessionView: View {
     }
 
     private func startTask(_ task: StudyPlanTask) {
-        withAnimation(IBAnimation.snappy) {
+        withAnimation(reduceMotion ? nil : IBAnimation.snappy) {
             completedTaskIDs.remove(task.id)
             switch task.activityType.lowercased() {
             case let value where value.contains("flash") || value.contains("recall"):
@@ -630,19 +642,19 @@ struct ActiveStudySessionView: View {
                 .disabled(chatInput.isEmpty || isChatting)
                 .help("Send message")
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(IBColors.surface)
+            .padding(12)
+            .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 12))
+            .padding(12)
         }
     }
 
     private var emptyChat: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Ask your coach")
-                .font(IBTypography.sectionTitle)
-                .foregroundStyle(IBColors.ink)
+            Label("Ask your coach", systemImage: "sparkles")
+                .font(.title2.bold())
+                .foregroundStyle(IBColors.accent)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 8) {
                 quickPrompt("Explain \(plan.studyScope.title) simply")
                 quickPrompt("Give me a practice question")
                 quickPrompt("What are common exam mistakes here?")
@@ -781,7 +793,7 @@ struct ActiveStudySessionView: View {
         } else if !(card.style == .multipleChoice &&
                     CardGeneratorService.validatedChoices(back: card.back, choices: card.choices) != nil) {
             Button("Reveal answer") {
-                _ = withAnimation(IBAnimation.snappy) { revealedCards.insert(index) }
+                _ = withAnimation(reduceMotion ? nil : IBAnimation.snappy) { revealedCards.insert(index) }
                 IBHaptics.light()
             }
             .buttonStyle(SecondaryButtonStyle())
@@ -1207,19 +1219,13 @@ struct ActiveStudySessionView: View {
     }
 
     private func quickPrompt(_ text: String) -> some View {
-        Button {
+        PromptChip(text: text) {
             chatInput = text
             sendMessage()
-        } label: {
-            Text(text)
-                .font(.system(size: 13))
-                .foregroundStyle(IBColors.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .contentShape(Rectangle())
-                .hoverHighlight()
         }
-        .buttonStyle(IBPressStyle())
+        .padding(4)
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 10))
+        .disabled(isChatting)
     }
 
     // MARK: - Completion View
@@ -1249,7 +1255,7 @@ struct ActiveStudySessionView: View {
         }
         .onAppear {
             showRewardPulse = false
-            withAnimation(IBAnimation.bounce.delay(0.12)) {
+            withAnimation(reduceMotion ? nil : IBAnimation.bounce.delay(0.12)) {
                 showRewardPulse = true
             }
         }
@@ -1278,7 +1284,7 @@ struct ActiveStudySessionView: View {
             .background(Capsule().fill(IBColors.inkTertiary.opacity(0.10)))
             .scaleEffect(showRewardPulse ? 1 : 0.72)
             .opacity(showRewardPulse ? 1 : 0)
-            .animation(IBAnimation.bounce, value: showRewardPulse)
+            .animation(reduceMotion ? nil : IBAnimation.bounce, value: showRewardPulse)
         }
     }
 
@@ -1485,7 +1491,7 @@ struct ActiveStudySessionView: View {
 
     private func clearExamWorkspace() {
         guard !isGeneratingExam, !isGradingExam, !isSavingTest else { return }
-        withAnimation(IBAnimation.smooth) {
+        withAnimation(reduceMotion ? nil : IBAnimation.smooth) {
             savedTestID = UUID()
             testSaveStatus = nil
             examMarkdown = ""
@@ -1836,7 +1842,7 @@ struct ActiveStudySessionView: View {
                 dismiss()
                 return
             }
-            withAnimation(IBAnimation.smooth) {
+            withAnimation(reduceMotion ? nil : IBAnimation.smooth) {
                 isSessionComplete = true
                 showRewardPulse = true
             }
@@ -2280,13 +2286,13 @@ private struct SessionClockView: View {
         TimelineView(.periodic(from: startDate, by: 1)) { context in
             let elapsed = max(0, context.date.timeIntervalSince(startDate))
             let isOver = elapsed > Double(durationMinutes * 60)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60))
-                    .font(.system(size: 15, weight: .medium).monospacedDigit())
-                    .foregroundStyle(isOver ? IBColors.warning : IBColors.ink)
+                    .font(.system(size: 23, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isOver ? IBColors.warning : Color.white)
                 Text("of \(durationMinutes) min")
-                    .font(IBTypography.caption)
-                    .foregroundStyle(IBColors.inkTertiary)
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.84))
             }
             .fixedSize()
         }
@@ -2431,6 +2437,7 @@ private struct FocusRhythmView: View {
 // the markdown is isolated from this parent body's re-evaluations (tab
 // switches, chat updates, etc.).
 private struct PlanPanelView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let plan: StudyPlan
     @Binding var completedTaskIDs: Set<UUID>
     let advice: String
@@ -2443,12 +2450,9 @@ private struct PlanPanelView: View {
                 if !resources.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label("Start with a trusted source", systemImage: "book.pages")
+                            Label("Reading", systemImage: "book.pages")
                                 .font(.headline)
                             Spacer()
-                            Text("Read, model, then retrieve")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
 
                         ForEach(resources) { resource in
@@ -2473,15 +2477,14 @@ private struct PlanPanelView: View {
                             .help("Open \(resource.title)")
                         }
                     }
-                    .padding(.bottom, 4)
-
-                    Divider()
+                    .padding(16)
+                    .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 12))
                 }
 
                 if !plan.planTasks.isEmpty {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Session sequence")
+                            Text("Study plan")
                                 .font(.title3.bold())
                             Text("\(completedTaskIDs.count) of \(plan.planTasks.count) complete · \(plan.planTasks.reduce(0) { $0 + $1.minutes }) minutes")
                                 .font(.caption)
@@ -2494,7 +2497,7 @@ private struct PlanPanelView: View {
                         Image(systemName: "lightbulb.fill")
                             .foregroundStyle(IBColors.inkTertiary)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Coach cue")
+                            Text("Coach tip")
                                 .font(.caption.weight(.bold))
                             Text(advice)
                                 .font(.callout)
@@ -2512,7 +2515,7 @@ private struct PlanPanelView: View {
                     ForEach(Array(plan.planTasks.enumerated()), id: \.element.id) { index, task in
                         HStack(alignment: .top, spacing: 14) {
                             Button {
-                                withAnimation(IBAnimation.snappy) {
+                                withAnimation(reduceMotion ? nil : IBAnimation.snappy) {
                                     if completedTaskIDs.contains(task.id) {
                                         completedTaskIDs.remove(task.id)
                                     } else {
@@ -2570,9 +2573,9 @@ private struct PlanPanelView: View {
                     }
                 } else if plan.planMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Session Ready")
+                        Text("Ready to study")
                             .font(.system(size: 18, weight: .bold))
-                        Text("This session does not have a generated plan yet. You can still use ARIA, take notes, and generate flashcards for \(plan.selectionSummary).")
+                        Text("Ask Coach to explain a topic, try a practice question, or open Recall to make flashcards.")
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                             .lineSpacing(3)

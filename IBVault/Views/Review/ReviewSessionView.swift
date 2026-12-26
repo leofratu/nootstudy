@@ -92,7 +92,7 @@ struct ReviewSessionView: View {
         NavigationStack {
             Group {
                 if sessionComplete {
-                    completionView
+                    completionView.transition(.opacity)
                 } else if cards.isEmpty {
                     emptyState
                 } else if let card = currentCard {
@@ -101,6 +101,7 @@ struct ReviewSessionView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(IBColors.canvas)
+            .animation(reduceMotion ? nil : IBAnimation.page, value: sessionComplete)
             .navigationTitle(filterSubject?.name ?? activeScope?.subjectName ?? "Flashcard Review")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -135,43 +136,44 @@ struct ReviewSessionView: View {
     // MARK: - Active Session
     private func activeSession(card: StudyCard) -> some View {
         VStack(spacing: 0) {
-            // Progress header
-            VStack(spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
                     Text("Card \(currentIndex + 1) of \(cards.count)")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(IBColors.ink)
+                        .font(.system(size: 18, weight: .semibold).monospacedDigit())
                         .contentTransition(.numericText())
-                    if let subject = card.subject {
-                        Text("· \(subject.name) \(subject.level)")
-                            .font(IBTypography.caption)
-                            .foregroundStyle(IBColors.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    if let scopeSummary {
-                        Text("· \(scopeSummary)")
-                            .font(IBTypography.caption)
-                            .foregroundStyle(IBColors.inkTertiary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
+                    Spacer(minLength: 4)
                     Text("\(queueManager.reviewedTodayCount) of \(queueManager.dailyGoal) today")
-                        .font(IBTypography.caption.monospacedDigit())
-                        .foregroundStyle(IBColors.inkTertiary)
+                        .font(.callout.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
                     Text("+\(liveSessionXP) XP")
-                        .font(IBTypography.caption.monospacedDigit())
-                        .foregroundStyle(IBColors.accent)
+                        .font(.callout.weight(.semibold).monospacedDigit())
                         .contentTransition(.numericText())
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.white.opacity(0.16), in: Capsule())
                 }
-                MasteryBar(progress: progress, height: 3)
+                if let subject = card.subject {
+                    Text("\(subject.name) \(subject.level)" + (scopeSummary.map { " · \($0)" } ?? ""))
+                        .font(.callout).lineLimit(1)
+                } else if let scopeSummary {
+                    Text(scopeSummary).font(.callout).lineLimit(1)
+                }
+                GeometryReader { proxy in
+                    Capsule().fill(.white.opacity(0.23)).overlay(alignment: .leading) {
+                        Capsule().fill(.white).frame(width: proxy.size.width * CGFloat(progress))
+                    }
+                }
+                .frame(height: 5)
+                .accessibilityHidden(true)
             }
+            .foregroundStyle(.white)
             .padding(.horizontal, 24)
-            .padding(.vertical, 14)
+            .padding(.vertical, 16)
+            .background(IBGradient.studyHeader)
 
             ScrollView {
                 if let generationError { errorBanner(generationError).padding(.horizontal, 24) }
                 RecallCardView(card: card, revealed: $isFlipped)
                     .id(card.id)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 10)))
                     .frame(maxWidth: 820)
                     .padding(24)
                     .frame(maxWidth: .infinity)
@@ -504,8 +506,10 @@ struct ReviewSessionView: View {
                 }
                 Spacer()
             Image(systemName: emptyStateSymbol)
-                .font(.system(size: 26, weight: .light))
+                .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(emptyStateTint)
+                .frame(width: 64, height: 64)
+                .background(emptyStateTint.opacity(0.10), in: Circle())
             Text(emptyStateTitle)
                 .font(IBTypography.title3)
             Text(emptyStateMessage)
@@ -534,7 +538,7 @@ struct ReviewSessionView: View {
 
     private var emptyStateTitle: String {
         if queueManager.remainingDailyAllowance == 0 { return "Daily limit reached" }
-        return studySessions.isEmpty ? "No Revision Yet" : "All Caught Up"
+        return studySessions.isEmpty ? "No revision yet" : "All caught up"
     }
 
     private var emptyStateSymbol: String {
@@ -555,6 +559,8 @@ struct ReviewSessionView: View {
                     .frame(maxWidth: 500)
             }
 
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 42)).foregroundStyle(IBColors.success)
             Text("Session complete")
                 .font(IBTypography.pageTitle)
                 .foregroundStyle(IBColors.ink)
@@ -564,7 +570,9 @@ struct ReviewSessionView: View {
                 StatCard(value: "+\(sessionXP)", label: "XP earned")
                 StatCard(value: "\(completedRetentionPercent)%", label: "Recalled")
             }
-            .frame(maxWidth: 420)
+            .padding(18)
+            .frame(maxWidth: 460)
+            .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
 
             HStack(spacing: 12) {
                 Button {
@@ -602,15 +610,6 @@ struct ReviewSessionView: View {
             return "No saved flashcards match \(scopeSummary) yet. Study that scope first and useful cards will be added automatically."
         }
         return "No cards are due."
-    }
-
-    private func proficiencyDotColor(_ p: ProficiencyLevel) -> Color {
-        switch p {
-        case .mastered: return IBColors.success
-        case .proficient: return IBColors.accent
-        case .developing: return IBColors.warning
-        case .novice: return IBColors.danger
-        }
     }
 
     private func errorBanner(_ message: String) -> some View {

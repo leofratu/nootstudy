@@ -227,52 +227,39 @@ struct SubjectDetailView: View {
     // MARK: - Hero
     private func heroCard(dueCount: Int, subjectProgress: ProgressEvidence) -> some View {
         let mastery = subjectProgress.blendedMastery ?? 0
-        return HStack(spacing: 20) {
-            ProgressRing(
-                progress: mastery,
-                lineWidth: 6,
-                size: 80,
-                color: color
-            )
-            .glow(color: color, radius: 8)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(color)
-                        .frame(width: 4, height: 20)
-                    Text(subject.name)
-                        .font(.title2.bold())
-                    Text(subject.level)
-                        .font(.caption.bold())
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(color.opacity(0.12)))
-                        .foregroundStyle(color)
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(subject.name) \(subject.level)").font(.title.bold())
+                    Text("\(curriculumTopicCount) topics  ·  \(curriculumSubunitCount) subunits")
+                        .font(.callout.weight(.medium))
+                    Label(dueCount == 0 ? "Nothing due" : "\(dueCount) due now",
+                          systemImage: dueCount == 0 ? "checkmark.circle" : "clock")
+                        .font(.callout.weight(.medium))
                 }
-
-                HStack(spacing: 16) {
-                    Label("\(curriculumTopicCount) topics", systemImage: "square.stack")
-                    Label("\(curriculumSubunitCount) subunits", systemImage: "list.bullet.indent")
-                    if dueCount > 0 {
-                        Label("\(dueCount) due now", systemImage: "clock.badge.exclamationmark")
-                            .foregroundStyle(IBColors.warning)
-                    } else {
-                        Label("All caught up", systemImage: "checkmark.circle")
-                            .foregroundStyle(IBColors.success)
+                Spacer()
+                VStack(spacing: 6) {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.2), lineWidth: 6)
+                        Circle().trim(from: 0, to: CGFloat(mastery))
+                            .stroke(.white, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(subjectProgress.blendedMastery == nil ? "N/A" : "\(Int(mastery * 100))%")
+                            .font(.title3.bold()).monospacedDigit()
                     }
+                    .frame(width: 76, height: 76)
+                    Text(masteryDescriptor(for: subjectProgress))
+                        .font(.caption.weight(.medium)).multilineTextAlignment(.center)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-                Text("\(Int(mastery * 100))% \(masteryDescriptor(for: subjectProgress))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            Spacer()
+            if let date = subject.examDate {
+                Divider().overlay(.white.opacity(0.25))
+                SubjectExamLabel(date: date).font(.callout.weight(.medium))
+            }
         }
-        .padding(20)
-        .glassCard()
+        .padding(24)
+        .foregroundStyle(.white)
+        .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
     }
 
     // MARK: - Actions
@@ -289,7 +276,7 @@ struct SubjectDetailView: View {
                 } label: {
                     HStack {
                         Image(systemName: "play.fill")
-                        Text("Review Due Cards")
+                        Text("Review due cards")
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -303,7 +290,7 @@ struct SubjectDetailView: View {
             } label: {
                 HStack {
                     Image(systemName: "book.fill")
-                    Text("ARIA Study Guide")
+                    Text("ARIA study guide")
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -316,7 +303,7 @@ struct SubjectDetailView: View {
             } label: {
                 HStack {
                     Image(systemName: "list.bullet.rectangle")
-                    Text("Browse Curriculum")
+                    Text("Browse curriculum")
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -338,8 +325,8 @@ struct SubjectDetailView: View {
                 showMappingReview = true
                 IBHaptics.light()
             } label: {
-                Image(systemName: "arrow.triangle.branch")
-                    .frame(width: 30, height: 30)
+                Label("Review mappings", systemImage: "arrow.triangle.branch")
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .disabled(subjectAssessments.isEmpty)
@@ -366,12 +353,12 @@ struct SubjectDetailView: View {
             Text(label)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(IBColors.inkSecondary)
-            Text(value.map { "\(Int($0 * 100))%" } ?? "--")
-                .font(.callout.weight(.bold))
-                .foregroundStyle(tint)
-            Text(detail)
-                .font(.caption2)
-                .foregroundStyle(IBColors.inkTertiary)
+            if let value {
+                Text("\(Int(value * 100))%").font(.title3.bold()).foregroundStyle(tint)
+                Text(detail).font(.caption).foregroundStyle(IBColors.inkSecondary)
+            } else {
+                Text(detail).font(.callout.weight(.semibold)).foregroundStyle(IBColors.ink)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)

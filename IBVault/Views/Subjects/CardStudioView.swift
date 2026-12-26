@@ -3,6 +3,7 @@ import SwiftData
 
 struct CardStudioView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Subject.name) private var subjects: [Subject]
     var initialSubject: Subject? = nil
     var initialSelection: Set<CardTopicSelection> = []
@@ -67,6 +68,7 @@ struct CardStudioView: View {
                         }
                     }
                 }
+                .animation(reduceMotion ? nil : IBAnimation.page, value: drafts.isEmpty && reusedCards.isEmpty)
                 .frame(maxWidth: 1200, alignment: .leading)
                 .padding(32).frame(maxWidth: .infinity)
             }
@@ -94,14 +96,20 @@ struct CardStudioView: View {
     }
 
     private func setup(width: CGFloat) -> some View {
-        let narrow = width < 720
+        let narrow = width < 770
         let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 28))
         return VStack(alignment: .leading, spacing: 24) {
             let headingLayout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                 : AnyLayout(HStackLayout(spacing: 16))
             headingLayout {
-                Text("Choose your material").font(IBTypography.sectionTitle)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Build a practice set").font(.title2.bold())
+                    Text("\(selection.count) selected  ·  \(formats.count) \(formats.count == 1 ? "format" : "formats")  ·  \(options.count) cards")
+                        .font(.callout.weight(.medium)).monospacedDigit()
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Picker("Subject", selection: $subjectID) {
                     Text("Choose a subject").tag(Optional<UUID>.none)
@@ -109,30 +117,37 @@ struct CardStudioView: View {
                         Text("\(subject.name) · \(subject.level)").tag(Optional(subject.id))
                     }
                 }
-                .frame(maxWidth: 280)
+                .labelsHidden().controlSize(.large)
+                .frame(maxWidth: 240)
+                .padding(5)
+                .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 10))
                 .onChange(of: subjectID) { previous, _ in
                     if previous != nil { selection.removeAll(); savedMessage = nil; issues = [] }
                 }
             }
-                layout {
-                    if let subject {
-                        ScrollView {
-                            TopicSelectionView(subject: subject, selection: $selection)
-                                .id(subject.id).padding(20)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: narrow ? 360 : 720)
-                        .surfaceCard()
-                    } else {
-                        ContentUnavailableView("Choose a subject", systemImage: "books.vertical",
-                                               description: Text("Then select the topics you want to practise."))
-                            .frame(maxWidth: .infinity)
+            .padding(20)
+            .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
+            layout {
+                if let subject {
+                    ScrollView {
+                        TopicSelectionView(subject: subject, selection: $selection)
+                            .id(subject.id).padding(20)
                     }
-                    configuration
-                        .frame(width: narrow ? nil : 330)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: narrow ? 360 : 720)
+                    .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
+                } else {
+                    ContentUnavailableView("Choose a subject", systemImage: "books.vertical",
+                                           description: Text("Then select the topics you want to practise."))
+                        .frame(maxWidth: .infinity)
                 }
+                configuration
+                    .padding(18)
+                    .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
+                    .frame(width: narrow ? nil : 366, alignment: .leading)
+            }
         }
+        .animation(reduceMotion ? nil : IBAnimation.page, value: formats)
         .disabled(task != nil)
         .overlay(alignment: .bottom) {
             if let status, task != nil {
@@ -152,8 +167,8 @@ struct CardStudioView: View {
     }
 
     private var configuration: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("Build your set").font(IBTypography.sectionTitle)
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Card settings", systemImage: "slider.horizontal.3").font(IBTypography.sectionTitle)
             VStack(alignment: .leading, spacing: 12) {
                 Text("Answer style").font(IBTypography.headline)
                 Picker("Answer style", selection: $options.tone) {
@@ -195,8 +210,6 @@ struct CardStudioView: View {
             Divider()
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Reuse saved cards first", isOn: $reuseExisting).toggleStyle(.checkbox)
-                Text("\(options.count) cards · \(selection.count) \(selection.count == 1 ? "topic" : "topics") · \(formats.count) \(formats.count == 1 ? "format" : "formats")")
-                    .font(IBTypography.headline)
                 if selection.isEmpty {
                     Text("Select at least one topic to prepare a set.")
                         .font(IBTypography.caption).foregroundStyle(IBColors.inkSecondary)
@@ -213,7 +226,7 @@ struct CardStudioView: View {
                     }
                 }
                 Button(action: generate) {
-                    Text(reuseExisting ? "Prepare cards" : "Generate new cards")
+                    Text(reuseExisting ? "Prepare \(options.count) cards" : "Generate \(options.count) new cards")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())

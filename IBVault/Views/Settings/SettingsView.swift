@@ -118,6 +118,7 @@ struct SettingsView: View {
         }
     }
 
+    @Namespace private var categorySelection
     @State private var selectedSection: SettingsSection = .general
 
     private let loadsExternalState: Bool
@@ -188,7 +189,7 @@ struct SettingsView: View {
             if geometry.size.width >= 820 {
                 HStack(spacing: 0) {
                     settingsNavigation(compact: false)
-                        .frame(width: 200)
+                        .frame(width: 218)
                     settingsDetail
                 }
             } else {
@@ -236,6 +237,7 @@ struct SettingsView: View {
 
     private func settingsNavigation(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            if !compact { Text("Settings").font(.title2.bold()).padding(.top, 12) }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(IBColors.inkSecondary)
                 TextField("Find a setting", text: $settingsSearch)
@@ -271,18 +273,24 @@ struct SettingsView: View {
         }
         .padding(12)
         .frame(maxHeight: compact ? nil : .infinity, alignment: .topLeading)
-        .background(IBColors.canvasDeep)
+        .background(IBColors.surface)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: selectedSection)
     }
 
     private func categoryButton(_ section: SettingsSection) -> some View {
         Button { selectedSection = section } label: {
             Label(section.rawValue, systemImage: section.icon)
                 .font(.system(size: 13, weight: selectedSection == section ? .medium : .regular))
-                .foregroundStyle(selectedSection == section ? IBColors.ink : IBColors.inkSecondary)
-                .padding(.horizontal, 8).frame(height: 30)
+                .foregroundStyle(selectedSection == section ? IBColors.accent : IBColors.inkSecondary)
+                .padding(.horizontal, 10).frame(height: 38)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(selectedSection == section ? IBColors.ink.opacity(0.07) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: IBRadius.sm))
+                .background {
+                    if selectedSection == section {
+                        RoundedRectangle(cornerRadius: IBRadius.sm)
+                            .fill(IBColors.accent.opacity(0.11))
+                            .matchedGeometryEffect(id: "category", in: categorySelection)
+                    }
+                }
                 .contentShape(Rectangle())
                 .hoverHighlight()
         }
@@ -419,9 +427,30 @@ struct SettingsView: View {
             }
 
             SettingsGroup {
-                SettingsField("Theme") {
-                    SettingsChoices(values: IBAppearance.allCases, selection: $appAppearanceRaw,
-                                    value: { $0.rawValue }, label: { $0.rawValue })
+                HStack(spacing: 12) {
+                    ForEach(IBAppearance.allCases) { appearance in
+                        let selected = appAppearanceRaw == appearance.rawValue
+                        Button { appAppearanceRaw = appearance.rawValue } label: {
+                            VStack(spacing: 8) {
+                                HStack(spacing: 0) {
+                                    if appearance != .dark { themePreview(dark: false) }
+                                    if appearance != .light { themePreview(dark: true) }
+                                }
+                                .frame(height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 9)
+                                        .strokeBorder(selected ? IBColors.accent : IBColors.border, lineWidth: selected ? 2 : 1)
+                                }
+                                Text(appearance.rawValue).font(.callout.weight(.medium))
+                                    .foregroundStyle(selected ? IBColors.accent : IBColors.ink)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(IBPressStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
                 }
             } header: {
                 Label("Appearance", systemImage: "paintbrush")
@@ -444,6 +473,17 @@ struct SettingsView: View {
                 Label("Report & grades", systemImage: "chart.bar.doc.horizontal")
             }
         }
+    }
+
+    private func themePreview(dark: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            RoundedRectangle(cornerRadius: 4).fill(IBGradient.studyHeader).frame(height: 20)
+            Capsule().fill(dark ? Color.white.opacity(0.75) : Color.black.opacity(0.6)).frame(height: 4)
+            Capsule().fill(dark ? Color.white.opacity(0.25) : Color.black.opacity(0.18)).frame(height: 4)
+        }
+        .padding(10)
+        .background(dark ? Color(white: 0.13) : Color(white: 0.96))
+        .accessibilityHidden(true)
     }
 
     // MARK: - AI Provider
@@ -1568,7 +1608,7 @@ private struct SettingsGroup<Content: View, Header: View, Footer: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header.labelStyle(.titleOnly).font(IBTypography.sectionTitle).foregroundStyle(IBColors.ink)
+            header.labelStyle(.titleAndIcon).font(IBTypography.sectionTitle).foregroundStyle(IBColors.ink)
             VStack(alignment: .leading, spacing: 16) {
                 content
             }

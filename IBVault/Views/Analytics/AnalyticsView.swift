@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import SwiftData
 
 struct AnalyticsView: View {
@@ -13,7 +14,18 @@ struct AnalyticsView: View {
     @Query private var tracks: [SubjectTrack]
     @State private var selectedRange: AnalyticsRange = .sevenDays
 
-    private enum AnalyticsRange: String, CaseIterable, Identifiable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedDay: Date?
+    @State private var chartMetric: ChartMetric = .minutes
+    @State private var showActivityList = false
+
+    private enum ChartMetric: String, CaseIterable {
+        case minutes = "Minutes"
+        case cards = "Cards"
+        case xp = "Session XP"
+    }
+
+    enum AnalyticsRange: String, CaseIterable, Identifiable {
         case sevenDays = "7 days"
         case thirtyDays = "30 days"
         case allTime = "All time"
@@ -26,21 +38,26 @@ struct AnalyticsView: View {
             case .allTime: return nil
             }
         }
+        func days(through date: Date, calendar: Calendar) -> Range<Date> {
+            let today = calendar.startOfDay(for: date)
+            let start = dayCount.flatMap { calendar.date(byAdding: .day, value: 1 - $0, to: today) }
+            let end = calendar.date(byAdding: .day, value: 1, to: today) ?? date
+            return (start ?? .distantPast)..<end
+        }
     }
 
-    private var cutoffDate: Date? {
-        guard let dayCount = selectedRange.dayCount else { return nil }
-        return IBLocalClock.calendar.date(byAdding: .day, value: -dayCount, to: IBLocalClock.now)
+    private var dateRange: Range<Date> {
+        selectedRange.days(through: IBLocalClock.now, calendar: IBLocalClock.calendar)
     }
 
     private var filteredStudySessions: [StudySession] {
-        guard let cutoffDate else { return studySessions }
-        return studySessions.filter { $0.endDate >= cutoffDate }
+        let range = dateRange
+        return studySessions.filter { range.contains($0.endDate) }
     }
 
     private var filteredReviewSessions: [ReviewSession] {
-        guard let cutoffDate else { return reviewSessions }
-        return reviewSessions.filter { $0.timestamp >= cutoffDate }
+        let range = dateRange
+        return reviewSessions.filter { range.contains($0.timestamp) }
     }
 
     private var activityRows: [(date: Date, cards: Int, xp: Int, minutes: Int)] {
@@ -63,7 +80,7 @@ struct AnalyticsView: View {
             ))
         }
         rows.sort { $0.date > $1.date }
-        return Array(rows.prefix(selectedRange.dayCount ?? 90))
+        return rows
     }
 
     private var retentionRows: [(date: Date, rate: Double)] {
@@ -107,7 +124,7 @@ struct AnalyticsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     StudioPageHeader(
-                        eyebrow: "Learning intelligence",
+                        eyebrow: "Study history",
                         title: "Progress",
                         symbol: "chart.xyaxis.line",
                         tint: IBColors.inkTertiary
@@ -120,6 +137,7 @@ struct AnalyticsView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 250)
+                        .onChange(of: selectedRange) { _, _ in selectedDay = nil }
                     }
 
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 16) {
@@ -129,9 +147,9 @@ struct AnalyticsView: View {
                         StudioMetricTile(value: rangeRetention.map { "\($0)%" } ?? "—", label: "Retention", symbol: "brain.head.profile", tint: IBColors.englishColor, detail: rangeRetention == nil ? "No rated reviews" : "Across rated cards")
                     }
 
-                    consistencyCard
-
                     activityCard
+
+                    consistencyCard
 
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)],
@@ -159,7 +177,7 @@ struct AnalyticsView: View {
     // MARK: - Consistency
     private var consistencyCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Consistency")
+            Text("Study calendar")
                 .font(IBTypography.sectionTitle)
             HeatmapView(activities: activities)
         }
@@ -195,50 +213,77 @@ struct AnalyticsView: View {
 
     // MARK: - Activity
     private var activityCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let rows = activityRows
+        let range = dateRange
+        let start = selectedRange == .allTime ? (rows.last?.date ?? IBLocalClock.now) : range.lowerBound
+        let selected = selectedDay.flatMap { day in
+            rows.first { IBLocalClock.calendar.isDate($0.date, inSameDayAs: day) }
+        } ?? (selectedDay == nil ? rows.first : nil)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Daily activity")
                     .font(IBTypography.sectionTitle)
                 Spacer()
-                Text(selectedRange.rawValue)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Picker("Activity", selection: $chartMetric) {
+                    ForEach(ChartMetric.allCases, id: \.self) { metric in Text(metric.rawValue).tag(metric) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
 
-            if activityRows.isEmpty {
+            if rows.isEmpty {
                 HStack {
                     Spacer()
                     VStack(spacing: 8) {
                         Image(systemName: "chart.bar")
                             .font(.title)
                             .foregroundStyle(.tertiary)
-                        Text("No study activity this week.")
+                        Text("No activity in this period.")
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 16)
                     Spacer()
                 }
             } else {
-                // Activity bars — hoist the peak so rows don't each re-scan the range.
-                let peakCards = max(Double(activityRows.map(\.cards).max() ?? 1), 1)
-                ForEach(activityRows, id: \.date) { row in
-                    HStack(spacing: 12) {
-                        Text(row.date, format: .dateTime.weekday(.abbreviated).day())
-                            .font(.callout.weight(.medium))
-                            .frame(width: 60, alignment: .leading)
+                Chart(rows, id: \.date) { row in
+                    let value = chartMetric == .minutes ? row.minutes : (chartMetric == .cards ? row.cards : row.xp)
+                    BarMark(x: .value("Day", row.date, unit: .day), y: .value(chartMetric.rawValue, value))
+                        .foregroundStyle(IBColors.accent.opacity(selected?.date == row.date ? 1 : 0.52))
+                        .cornerRadius(5)
+                }
+                .chartXScale(domain: start...range.upperBound)
+                .chartXSelection(value: $selectedDay)
+                .frame(height: 174)
+                .animation(reduceMotion ? nil : IBAnimation.smooth, value: chartMetric)
+                .animation(reduceMotion ? nil : IBAnimation.smooth, value: selectedRange)
 
-                        MasteryBar(
-                            progress: Double(row.cards) / peakCards,
-                            height: 8,
-                            color: IBColors.accent
-                        )
-
-                        Text("\(row.cards) \(row.cards == 1 ? "card" : "cards") · \(row.minutes) min · +\(row.xp) XP")
-                            .font(IBTypography.caption.monospacedDigit())
-                            .foregroundStyle(IBColors.inkTertiary)
-                            .frame(width: 180, alignment: .trailing)
+                HStack {
+                    if let day = selectedDay ?? selected?.date {
+                        Text(day, format: .dateTime.weekday().month().day().year())
                     }
-                    .padding(.vertical, 2)
+                    Spacer()
+                    Text("\(selected?.minutes ?? 0) min · \(selected?.cards ?? 0) cards · \(selected?.xp ?? 0) XP")
+                        .monospacedDigit()
+                }
+                .font(.callout.weight(.medium))
+                .padding(12)
+                .background(IBColors.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+
+                DisclosureGroup("Activity by date", isExpanded: $showActivityList) {
+                    LazyVStack(spacing: 10) {
+                        ForEach(rows, id: \.date) { row in
+                            Button { selectedDay = row.date } label: {
+                                HStack {
+                                    Text(row.date, format: .dateTime.day().month().year())
+                                    Spacer()
+                                    Text("\(row.cards) cards · \(row.minutes) min · \(row.xp) XP")
+                                        .foregroundStyle(.secondary).monospacedDigit()
+                                }
+                                .contentShape(Rectangle()).hoverHighlight()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 8)
                 }
             }
         }
@@ -282,7 +327,7 @@ struct AnalyticsView: View {
                         MasteryBar(progress: row.mastery, height: 5, color: color)
 
                         if !weak.isEmpty {
-                            Text("Focus: \(weak.prefix(2).map(\.topicName).joined(separator: ", "))")
+                            Text("Review \(weak.prefix(2).map(\.topicName).joined(separator: ", "))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)

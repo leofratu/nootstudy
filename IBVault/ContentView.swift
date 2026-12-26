@@ -119,6 +119,7 @@ struct ContentView: View {
         }
         .buttonStyle(IBPressStyle())
         .accessibilityLabel(tab.rawValue)
+        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
     }
 
     private func sidebarRow(_ tab: NavigationTab) -> some View {
@@ -129,9 +130,9 @@ struct ContentView: View {
                 .foregroundStyle(isSelected ? IBColors.accent : IBColors.inkTertiary)
                 .frame(width: 18)
             Text(tab.rawValue)
-                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
-                .foregroundStyle(isSelected ? IBColors.ink : IBColors.inkSecondary)
+                .foregroundStyle(isSelected ? IBColors.accent : IBColors.inkSecondary)
             Spacer(minLength: 4)
             if let badge = sidebarBadge(for: tab) {
                 badge
@@ -143,11 +144,11 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
-        .frame(height: 30)
+        .frame(height: 36)
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: IBRadius.sm)
-                    .fill(IBColors.ink.opacity(0.07))
+                    .fill(IBColors.accent.opacity(0.11))
                     .matchedGeometryEffect(id: "sidebarSelection", in: sidebarSelectionNamespace)
             }
         }
@@ -159,13 +160,22 @@ struct ContentView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    sidebarSection(nil, tabs: [.dashboard, .studySessions, .subjects])
+                    HStack(spacing: 10) {
+                        Image(systemName: "book.pages.fill")
+                            .font(.title3.weight(.semibold)).foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 9))
+                        Text("Noot Study").font(.title3.bold())
+                    }
+                    .padding(.horizontal, 8).padding(.top, 4)
+                    sidebarSection("Study", tabs: [.dashboard, .studySessions, .subjects])
                     sidebarSection("Flashcards", tabs: [.review, .cardStudio, .library])
-                    sidebarSection("Insight", tabs: [.analytics, .recommendations, .predictions])
+                    sidebarSection("Insights", tabs: [.analytics, .recommendations, .predictions])
                 }
                 .padding(.horizontal, 10).padding(.vertical, 12)
-                .animation(reduceMotion ? nil : IBAnimation.snappy, value: selectedTab)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: selectedTab)
             }
+            Divider()
             sidebarFooter
         }
         .background(IBColors.canvasDeep)
@@ -176,7 +186,7 @@ struct ContentView: View {
     private func sidebarSection(_ title: String?, tabs: [NavigationTab]) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if let title {
-                Text(title).font(.system(size: 11, weight: .medium))
+                Text(title).textCase(.uppercase).tracking(1).font(.system(size: 10, weight: .bold))
                     .foregroundStyle(IBColors.inkTertiary)
                     .padding(.horizontal, 8).padding(.bottom, 4)
             }
@@ -191,17 +201,21 @@ struct ContentView: View {
             Button {
                 selectedTab = .profile
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name.isEmpty ? "Student" : name)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(IBColors.ink)
-                        .lineLimit(1)
-                    Text(profile?.achievedStep.displayName ?? "Getting started")
-                        .font(.system(size: 11))
-                        .foregroundStyle(IBColors.inkTertiary)
-                        .lineLimit(1)
+                HStack(spacing: 8) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.title).foregroundStyle(IBColors.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name.isEmpty ? "Student" : name)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(IBColors.ink)
+                            .lineLimit(1)
+                        Text(profile?.achievedStep.displayName ?? "Getting started")
+                            .font(.system(size: 11))
+                            .foregroundStyle(IBColors.inkTertiary)
+                            .lineLimit(1)
+                    }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -345,27 +359,29 @@ struct ReviewLaunchView: View {
                         }
                     }
 
-                    HStack(spacing: 16) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 16)], alignment: .leading, spacing: 16) {
                         StudioMetricTile(value: "\(dueCardsCount)", label: "Ready now", symbol: "rectangle.stack")
                         StudioMetricTile(value: "\(queueManager.reviewedTodayCount)", label: "Reviewed today", symbol: "checkmark.circle")
                         StudioMetricTile(value: "\(queueManager.deferredDueCount)", label: "Waiting for tomorrow", symbol: "calendar")
                         StudioMetricTile(value: "\(eligibleCount)", label: "Cards saved", symbol: "tray.full")
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text("Today's goal")
+                            Label("Today's goal", systemImage: "target")
                                 .font(IBTypography.sectionTitle)
-                                .foregroundStyle(IBColors.ink)
+                                .foregroundStyle(.white)
                             Spacer()
                             Text("\(queueManager.reviewedTodayCount) of \(queueManager.dailyGoal) cards")
                                 .font(IBTypography.caption.monospacedDigit())
-                                .foregroundStyle(IBColors.inkSecondary)
+                                .foregroundStyle(.white)
                         }
-                        MasteryBar(progress: Double(queueManager.reviewedTodayCount) / Double(max(queueManager.dailyGoal, 1)), height: 6)
+                        ProgressView(value: min(1, Double(queueManager.reviewedTodayCount) / Double(max(queueManager.dailyGoal, 1))))
+                            .tint(.white)
+                            .accessibilityLabel("Daily review goal")
                     }
                     .padding(20)
-                    .surfaceCard()
+                    .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 14))
 
                     queueCard
                 }
@@ -447,8 +463,8 @@ struct ReviewLaunchView: View {
                     .foregroundStyle(IBColors.inkSecondary)
             }
             .padding(.horizontal, 8)
-            .frame(height: 32)
-            .background(isPriority ? IBColors.ink.opacity(0.07) : Color.clear,
+            .frame(height: 42)
+            .background(isPriority ? IBColors.accent.opacity(0.10) : Color.clear,
                         in: RoundedRectangle(cornerRadius: IBRadius.sm))
             .contentShape(Rectangle())
             .hoverHighlight()

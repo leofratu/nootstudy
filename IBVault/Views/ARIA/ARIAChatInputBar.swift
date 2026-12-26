@@ -3,6 +3,8 @@ import SwiftUI
 /// Isolated input bar + configuration rail so streaming token writes do not invalidate the parent chat view.
 /// Only this view and the streaming row observe `ARIAStreamStore`.
 struct ARIAChatInputBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focused: Bool
     var streamStore: ARIAStreamStore
     @Binding var inputText: String
 
@@ -24,12 +26,12 @@ struct ARIAChatInputBar: View {
     let onSetModel: (String) -> Void
 
     var body: some View {
-        VStack(spacing: 9) {
-            configurationRail
-
+        VStack(spacing: 8) {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask ARIA…", text: $inputText, axis: .vertical)
                     .textFieldStyle(.plain)
+                    .focused($focused)
+                    .font(.body)
                     .lineLimit(1...5)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
@@ -48,30 +50,27 @@ struct ARIAChatInputBar: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 32, height: 32)
-                        .background(
-                            Group {
-                                if canSend {
-                                    Circle().fill(IBColors.accentFill)
-                                } else {
-                                    Circle().fill(IBColors.borderStrong)
-                                }
-                            }
-                            
-                        )
+                        .background(canSend ? IBColors.accentFill : IBColors.inkTertiary, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !streamStore.isLoading)
                 .help(streamStore.isLoading ? "Stop response" : "Send message")
+                .accessibilityLabel(streamStore.isLoading ? "Stop response" : "Send message")
             }
-            .padding(4)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(IBColors.surface)
-                    
-            )
+            Divider()
+            configurationRail.padding(.horizontal, 6)
         }
+        .padding(10)
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(focused ? IBColors.accent : IBColors.border, lineWidth: focused ? 1.5 : 1)
+        }
+        .animation(reduceMotion ? nil : IBAnimation.page, value: focused)
+        .frame(maxWidth: 850)
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
         .background(IBColors.canvas)
     }
 
@@ -178,7 +177,7 @@ struct ARIAChatInputBar: View {
                 .foregroundStyle(IBColors.inkSecondary)
             }
             .menuStyle(.borderlessButton)
-            .fixedSize()
+            .lineLimit(1)
             .help("Response settings")
 
             Spacer()
@@ -192,22 +191,4 @@ struct ARIAChatInputBar: View {
         }
         .disabled(streamStore.isLoading)
     }
-}
-
-// Kept for compatibility if parent still references the old name; the consolidated bar above is the source of truth.
-struct ARIAChatConfigurationRail: View {
-    var streamStore: ARIAStreamStore
-    let selectedProvider: AIProviderKind
-    let selectedModel: String
-    let selectedReasoningEffort: AIReasoningEffort
-    let selectedVerbosity: AIResponseVerbosity
-    let selectedWebSearchMode: AIWebSearchMode
-    let geminiCreativityName: String
-    @Binding var reasoningEffortRaw: String
-    @Binding var verbosityRaw: String
-    @Binding var webSearchModeRaw: String
-    @Binding var ariaTemperature: Double
-    let onSelectProvider: (AIProviderKind) -> Void
-    let onSetModel: (String) -> Void
-    var body: some View { EmptyView() }
 }

@@ -49,6 +49,7 @@ private struct ARIAChatFailure: Identifiable {
 }
 
 struct ARIAChatView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var context
     @Query(sort: \ARIAChatSession.updatedAt, order: .reverse) private var sessions: [ARIAChatSession]
     @AppStorage("ariaChatSidebarVisible") private var isSidebarVisible = true
@@ -129,7 +130,7 @@ struct ARIAChatView: View {
                 HStack(spacing: 0) {
                     if showsSessionSidebar {
                         sessionSidebar
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .transition(reduceMotion ? .identity : .move(edge: .leading).combined(with: .opacity))
 
                         Divider()
                     }
@@ -162,14 +163,13 @@ struct ARIAChatView: View {
                                 emptyState
                             }
                             .id(selectedSession.id)
+                            .transition(.opacity)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .layoutPriority(1)
                         } else {
-                            emptyState
+                            ScrollView { emptyState.padding(.horizontal, 18) }
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-
-                        Divider()
 
                         inputBar
                     }
@@ -177,13 +177,14 @@ struct ARIAChatView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(IBColors.canvas)
+                .animation(reduceMotion ? nil : IBAnimation.page, value: selectedSession?.id)
                 .navigationTitle(selectedSession?.title ?? "ARIA")
                 .sheet(isPresented: $showingRevision) { CardPracticeView(cards: revisionCards) }
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
                         if usesExpandedChatLayout {
                             Button {
-                                withAnimation(IBAnimation.smooth) {
+                                withAnimation(reduceMotion ? nil : IBAnimation.smooth) {
                                     isSidebarVisible.toggle()
                                 }
                             } label: {
@@ -268,8 +269,8 @@ struct ARIAChatView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(IBColors.accentFill)
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(IBGradient.studyHeader)
                         .frame(width: 34, height: 34)
                     Image(systemName: "sparkles")
                         .font(.system(size: 13, weight: .bold))
@@ -278,9 +279,8 @@ struct ARIAChatView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ARIA")
                         .font(.system(size: 15, weight: .bold))
-                    Text("STUDY COMPANION")
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(0.6)
+                    Text("Conversations")
+                        .font(.caption)
                         .foregroundStyle(IBColors.inkTertiary)
                 }
                 Spacer(minLength: 4)
@@ -314,12 +314,12 @@ struct ARIAChatView: View {
                 .help("Chat actions")
             }
             .padding(.horizontal, 14)
-            .frame(height: 58)
+            .frame(height: 70)
 
             Divider()
 
             ScrollView {
-                LazyVStack(spacing: 8) {
+                LazyVStack(spacing: 4) {
                     ForEach(visibleSessions, id: \.id) { session in
                         Button {
                             selectedSessionID = session.id
@@ -350,33 +350,26 @@ struct ARIAChatView: View {
 
     // MARK: - Empty State
     private var emptyState: some View {
-        VStack(spacing: 18) {
-            Spacer().frame(height: 28)
+        VStack(alignment: .leading, spacing: 18) {
+            Label("ARIA", systemImage: "sparkles")
+                .font(.headline)
+                .foregroundStyle(IBColors.accent)
+            Text("What would you like to study?")
+                .font(.system(size: 24, weight: .bold))
+                .fixedSize(horizontal: false, vertical: true)
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(IBColors.accentFill)
-                    .frame(width: 50, height: 50)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-
-            VStack(spacing: 6) {
-                Text("Choose a starting point")
-                    .font(.title2.bold())
-            }
-
-            VStack(spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 255), spacing: 10)], spacing: 10) {
                 ForEach(ariaService.suggestedPrompts, id: \.self) { prompt in
                     PromptChip(text: prompt) { sendMessage(prompt) }
+                        .padding(4)
+                        .frame(minHeight: 62)
+                        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .disabled(streamStore.isLoading)
                 }
             }
-            .padding(.top, 8)
-            .frame(maxWidth: 460)
-
-            Spacer()
         }
+        .padding(.vertical, 24)
+        .frame(maxWidth: 680, alignment: .leading)
     }
 
     // MARK: - Input Bar (isolated so streaming token writes don't invalidate the chat parent)
@@ -676,7 +669,7 @@ struct ARIAChatView: View {
     @MainActor
     private func createNewChat() {
         if !isSidebarVisible {
-            withAnimation(IBAnimation.smooth) {
+            withAnimation(reduceMotion ? nil : IBAnimation.smooth) {
                 isSidebarVisible = true
             }
         }
@@ -869,7 +862,7 @@ private struct ARIASessionConversationView<EmptyContent: View>: View {
         let failureMap = failuresByID
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: 20) {
                     if messages.isEmpty && !isLoading {
                         emptyContent
                     }
@@ -913,8 +906,10 @@ private struct ARIASessionConversationView<EmptyContent: View>: View {
                         .id(failure.id)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
+                .frame(maxWidth: 850)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
             }
             .onAppear {
                 guard let lastMessageID = messages.last?.id else { return }
@@ -924,7 +919,7 @@ private struct ARIASessionConversationView<EmptyContent: View>: View {
                 guard let newValue else { return }
                 Task { @MainActor in
                     await Task.yield()
-                    withAnimation(IBAnimation.gentle) {
+                    withAnimation(reduceMotion ? nil : IBAnimation.gentle) {
                         proxy.scrollTo(newValue, anchor: .bottom)
                     }
                 }
@@ -1108,7 +1103,7 @@ private struct ARIAChatSessionRow: View {
                 HStack(spacing: 6) {
                     Text(session.title)
                         .font(.callout.weight(.semibold))
-                        .foregroundStyle(isSelected ? IBColors.accentFill : IBColors.ink)
+                        .foregroundStyle(isSelected ? IBColors.accent : IBColors.ink)
                         .lineLimit(2)
                         .help(session.title)
                     Spacer(minLength: 4)
@@ -1160,7 +1155,7 @@ struct MessageRow: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .background(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: 14)
                                     .fill(IBColors.accentFill)
                             )
                     }
@@ -1173,8 +1168,8 @@ struct MessageRow: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Text("ARIA")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(IBColors.accentFill)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(IBColors.accent)
                             MessageCopyButton(text: message.content)
                         }
                         FormattedMessageContent(text: message.content, preferRichRendering: true)
@@ -1191,8 +1186,8 @@ struct MessageRow: View {
 
     private var ariaAvatar: some View {
         ZStack {
-            Circle()
-                .fill(IBColors.accentFill)
+            RoundedRectangle(cornerRadius: 10)
+                .fill(IBGradient.studyHeader)
                 .frame(width: 30, height: 30)
             Image(systemName: "sparkles")
                 .font(.system(size: 13, weight: .semibold))
@@ -1673,6 +1668,7 @@ private struct NativeCasesMathView: View {
 }
 
 private struct ARIADiagramView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let diagram: ARIADiagramSpec
     @State private var isExpanded = false
     @State private var zoom: CGFloat = 1
@@ -1710,7 +1706,7 @@ private struct ARIADiagramView: View {
                     if diagram.isSimulation || diagram.isCanvas {
                         simulationResetID = UUID()
                     } else {
-                        withAnimation(IBAnimation.gentle) {
+                        withAnimation(reduceMotion ? nil : IBAnimation.gentle) {
                             zoom = 1
                             zoomBase = 1
                             offset = .zero
@@ -1724,7 +1720,7 @@ private struct ARIADiagramView: View {
                 .help("Reset diagram")
 
                 Button {
-                    withAnimation(IBAnimation.smooth) {
+                    withAnimation(reduceMotion ? nil : IBAnimation.smooth) {
                         isExpanded.toggle()
                     }
                 } label: {

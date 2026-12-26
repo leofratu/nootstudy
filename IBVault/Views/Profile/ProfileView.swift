@@ -7,26 +7,19 @@ struct ProfileView: View {
     @Query(sort: \StudyActivity.date, order: .reverse) private var activities: [StudyActivity]
     @Query private var tracks: [SubjectTrack]
     @Query private var subjects: [Subject]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var earnedOnly = false
     private var profile: UserProfile? { profiles.first }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    StudioPageHeader(
-                        eyebrow: "Learning identity",
-                        title: profile?.studentName.isEmpty == false ? profile?.studentName ?? "Profile" : "Your profile",
-                        subtitle: [profile?.achievedStep.displayName, profile?.ibYear.shortLabel].compactMap { $0 }.joined(separator: " · "),
-                        symbol: profile?.achievedStep.rank.symbolName ?? "person.crop.circle.fill",
-                        tint: IBColors.accent
-                    ) {
-                        EmptyView()
-                    }
-
+                    profileBanner
                     statsGrid
                     rankProgressCard
-                    studyHeatmap
                     achievementsCard
+                    studyHeatmap
                     activityCard
                 }
                 .frame(maxWidth: 1080, alignment: .leading)
@@ -37,6 +30,31 @@ struct ProfileView: View {
             .background(IBColors.canvas)
             .navigationTitle("Profile")
         }
+    }
+
+    private var profileBanner: some View {
+        HStack(spacing: 18) {
+            Image(systemName: profile?.achievedStep.rank.symbolName ?? "person.crop.circle.fill")
+                .font(.system(size: 32, weight: .medium))
+                .frame(width: 68, height: 68)
+                .background(.white.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 5) {
+                Text(profile?.studentName.isEmpty == false ? profile?.studentName ?? "Profile" : "Your profile")
+                    .font(.system(size: 26, weight: .bold))
+                Text([profile?.achievedStep.displayName, profile?.ibYear.shortLabel].compactMap { $0 }.joined(separator: " · "))
+                    .font(.headline)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 3) {
+                Text((profile?.totalXP ?? 0).formatted())
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .contentTransition(.numericText())
+                Text("Total XP").font(.callout.weight(.medium))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var liveMastery: Double {
@@ -64,11 +82,11 @@ struct ProfileView: View {
 
     // MARK: - Stats
     private var statsGrid: some View {
-        HStack(spacing: 16) {
-            StudioMetricTile(value: "\(profile?.totalXP ?? 0)", label: "Total XP", symbol: "")
-            StudioMetricTile(value: "\(profile?.activeStreak() ?? 0)", label: "Current streak", symbol: "")
-            StudioMetricTile(value: "\(profile?.longestStreak ?? 0)", label: "Best streak", symbol: "")
-            StudioMetricTile(value: "\(profile?.streakFreezes ?? 0)", label: "Streak freezes", symbol: "")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
+            StudioMetricTile(value: "\(profile?.activeStreak() ?? 0)", label: "Current streak", symbol: "flame.fill")
+            StudioMetricTile(value: "\(profile?.longestStreak ?? 0)", label: "Best streak", symbol: "trophy.fill")
+            StudioMetricTile(value: "\(profile?.streakFreezes ?? 0)", label: "Streak freezes", symbol: "snowflake")
+            StudioMetricTile(value: "\(achievements.filter(\.unlocked).count)", label: "Badges earned", symbol: "medal.fill")
         }
     }
 
@@ -79,46 +97,55 @@ struct ProfileView: View {
                 Text("Achievements")
                     .font(IBTypography.sectionTitle)
                 Spacer()
+                Toggle("Earned only", isOn: $earnedOnly).toggleStyle(.switch).controlSize(.small)
                 let unlocked = achievements.filter(\.unlocked).count
                 Text("\(unlocked)/\(achievements.count)")
                     .font(.caption.bold())
                     .foregroundStyle(.secondary)
             }
 
-            if achievements.isEmpty {
+            let visible = achievements.filter { !earnedOnly || $0.unlocked }.sorted { lhs, rhs in
+                if lhs.unlocked != rhs.unlocked { return lhs.unlocked }
+                return lhs.title < rhs.title
+            }
+            if visible.isEmpty {
                 HStack {
                     Spacer()
-                    Text("No achievements yet.")
+                    Text(earnedOnly ? "No badges earned yet." : "No achievements yet.")
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 12)
                     Spacer()
                 }
             } else {
-                let columns = [GridItem(.adaptive(minimum: 140, maximum: 220), spacing: 12)]
+                let columns = [GridItem(.adaptive(minimum: 205, maximum: 330), spacing: 12)]
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(achievements, id: \.id) { achievement in
+                    ForEach(visible, id: \.id) { achievement in
                         HStack(spacing: 8) {
                             Image(systemName: achievement.icon)
                                 .foregroundStyle(achievement.unlocked ? IBColors.accent : IBColors.inkTertiary)
-                                .frame(width: 20)
+                                .font(.title2)
+                                .frame(width: 36, height: 36)
+                                .background(IBColors.surface, in: Circle())
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(achievement.title)
-                                    .font(.caption.bold())
-                                    .lineLimit(1)
+                                    .font(.callout.bold())
                                 Text(achievement.desc)
-                                    .font(.system(size: 10))
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .opacity(achievement.unlocked ? 1 : 0.5)
+                        .padding(12)
+                        .background(achievement.unlocked ? IBColors.accent.opacity(0.09) : IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityValue(achievement.unlocked ? "Earned" : "Locked")
                     }
                 }
             }
         }
         .padding(20)
         .surfaceCard()
+        .animation(reduceMotion ? nil : IBAnimation.page, value: earnedOnly)
     }
 
     // MARK: - Recent Activity

@@ -6,6 +6,8 @@ struct CardLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \StudyCard.createdDate, order: .reverse) private var cards: [StudyCard]
     @Query(filter: #Predicate<ChatMessage> { $0.role == "study_test" }) private var testMessages: [ChatMessage]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingFilters = true
     @State private var showingTests = false
     @State private var search = ""
     @State private var searchQuery = ""
@@ -65,6 +67,42 @@ struct CardLibraryView: View {
         }
     }
 
+    private var hasFilters: Bool {
+        !subjectName.isEmpty || !unitName.isEmpty || !selectedTopics.isEmpty || (!showingTests && style != nil)
+    }
+
+    private var librarySearch: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(IBColors.inkSecondary)
+                TextField("Search questions, answers, units or subtopics", text: $search)
+                    .textFieldStyle(.plain).accessibilityLabel("Search library")
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }
+            .padding(12)
+            .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 10))
+            Button { showingFilters.toggle() } label: {
+                Label(showingFilters ? "Hide filters" : "Filters", systemImage: "line.3.horizontal.decrease")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(IBColors.accent)
+                    .padding(12)
+                    .background(IBColors.highlight, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(IBPressStyle())
+            if hasFilters {
+                Button("Reset filters") {
+                    subjectName = ""
+                    unitName = ""
+                    selectedTopics.removeAll()
+                    style = nil
+                }.buttonStyle(.borderless)
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 16)
+    }
+
     var body: some View {
         // Reuse one library/filter snapshot throughout this render. Repeated
         // computed-property reads used to deduplicate and scan the full store.
@@ -79,34 +117,36 @@ struct CardLibraryView: View {
                 Picker("Content", selection: $showingTests) {
                     Text("Cards · \(uniqueCards.count)").tag(false)
                     Text("Tests · \(tests.count)").tag(true)
-                }.pickerStyle(.segmented).frame(width: 260)
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 260)
             }.padding(.horizontal, 24).padding(.top, 24)
-            TextField("Search questions, answers, units or subtopics", text: $search)
-                .textFieldStyle(.roundedBorder).accessibilityLabel("Search library")
-                .padding(.horizontal, 24).padding(.top, 18)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
-                Picker("Subject", selection: $subjectName) {
-                    Text("All subjects").tag("")
-                    ForEach(subjects, id: \.self) { Text($0).tag($0) }
-                }.frame(maxWidth: .infinity)
-                Picker("Unit", selection: $unitName) {
-                    Text("All units").tag("")
-                    ForEach(units, id: \.self) { Text($0).tag($0) }
-                }.frame(maxWidth: .infinity)
-                Menu(selectedTopics.isEmpty ? "All topics" : "\(selectedTopics.count) topics") {
-                    Button("All topics") { selectedTopics.removeAll() }
-                    ForEach(topics, id: \.self) { topic in
-                        Toggle(topic, isOn: Binding(
-                            get: { selectedTopics.contains(topic) },
-                            set: { if $0 { selectedTopics.insert(topic) } else { selectedTopics.remove(topic) } }
-                        ))
+            librarySearch
+            if showingFilters {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
+                    Picker("Subject", selection: $subjectName) {
+                        Text("All subjects").tag("")
+                        ForEach(subjects, id: \.self) { Text($0).tag($0) }
+                    }.frame(maxWidth: .infinity)
+                    Picker("Unit", selection: $unitName) {
+                        Text("All units").tag("")
+                        ForEach(units, id: \.self) { Text($0).tag($0) }
+                    }.frame(maxWidth: .infinity)
+                    Menu(selectedTopics.isEmpty ? "All topics" : "\(selectedTopics.count) topics") {
+                        Button("All topics") { selectedTopics.removeAll() }
+                        ForEach(topics, id: \.self) { topic in
+                            Toggle(topic, isOn: Binding(
+                                get: { selectedTopics.contains(topic) },
+                                set: { if $0 { selectedTopics.insert(topic) } else { selectedTopics.remove(topic) } }
+                            ))
+                        }
                     }
+                    if !showingTests { Picker("Format", selection: $style) {
+                        Text("All formats").tag(Optional<CardStyle>.none)
+                        ForEach(CardStyle.allCases) { Text($0.label).tag(Optional($0)) }
+                    }.frame(maxWidth: .infinity) }
                 }
-                if !showingTests { Picker("Format", selection: $style) {
-                    Text("All formats").tag(Optional<CardStyle>.none)
-                    ForEach(CardStyle.allCases) { Text($0.label).tag(Optional($0)) }
-                }.frame(maxWidth: .infinity) }
-            }.padding(24)
+                .padding(.horizontal, 24).padding(.bottom, 16)
+                .transition(.opacity)
+            }
             Divider()
             if isLoading {
                 ProgressView("Loading your library…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,29 +158,9 @@ struct CardLibraryView: View {
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 360), spacing: 16, alignment: .top)], spacing: 16) {
                         ForEach(filtered) { card in
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    SubjectBadge(name: card.subject?.name ?? "Subject", level: card.subject?.level ?? "")
-                                    Text(card.topicName).font(IBTypography.caption).foregroundStyle(IBColors.inkSecondary)
-                                    Spacer()
-                                    Label(card.cardStyle.label, systemImage: card.cardStyle.symbol).font(IBTypography.caption)
-                                }
-                                Text([StudyLibraryService.unit(for: card), card.subtopic].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(IBTypography.caption).foregroundStyle(IBColors.inkSecondary)
-                                Text(CardRecallPresentation.prompt(front: card.front, style: card.cardStyle, revealed: false))
-                                    .font(.system(size: 15, weight: .medium)).lineLimit(3)
-                                DisclosureGroup("Answer") {
-                                    FormattedMessageContent(text: card.back).textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-                                }
-                                .font(IBTypography.caption)
-                                Button(card.cardStyle == .multipleChoice ? "Answer question" : "Revise card") {
-                                    practiceCards = [card]; showingPractice = true
-                                }.buttonStyle(SecondaryButtonStyle())
-                            }
-                            .padding(20).surfaceCard()
+                            libraryCard(card)
                         }
                     }.padding(24)
                 }
@@ -161,6 +181,8 @@ struct CardLibraryView: View {
             .padding(20).background(IBColors.surface) }
         }
         .background(IBColors.canvas)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: showingFilters)
+        .animation(reduceMotion ? nil : IBAnimation.page, value: showingTests)
         .navigationTitle("Library")
         .toolbar { ToolbarItem(placement: .cancellationAction) { if !embedded { Button("Close") { dismiss() } } } }
         .frame(minWidth: embedded ? 0 : 760, minHeight: 620)
@@ -187,6 +209,43 @@ struct CardLibraryView: View {
             }
         }
         .onDisappear { refreshTask?.cancel() }
+    }
+
+    private func libraryCard(_ card: StudyCard) -> some View {
+        let scope = [unitIndex[card.id] ?? "", card.topicName, card.subtopic].filter { !$0.isEmpty }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                SubjectBadge(name: card.subject?.name ?? "Subject", level: card.subject?.level ?? "")
+                Spacer()
+                Label(card.cardStyle.label, systemImage: card.cardStyle.symbol)
+                    .font(.caption.weight(.medium)).foregroundStyle(IBColors.accent)
+            }
+            Text(CardRecallPresentation.prompt(front: card.front, style: card.cardStyle, revealed: false))
+                .font(.system(size: 16, weight: .semibold)).lineLimit(3)
+                .frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
+            if !scope.isEmpty {
+                Text(scope.joined(separator: " · "))
+                    .font(.callout).foregroundStyle(IBColors.inkSecondary)
+                    .lineLimit(2).help(scope.joined(separator: " · "))
+            }
+            Divider()
+            DisclosureGroup("Answer") {
+                FormattedMessageContent(text: card.back).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+            }
+            .font(.callout.weight(.medium))
+            Button {
+                practiceCards = [card]
+                showingPractice = true
+            } label: {
+                Label(card.cardStyle == .multipleChoice ? "Answer question" : "Revise card", systemImage: "arrow.right.circle")
+                    .font(.callout.weight(.semibold)).foregroundStyle(IBColors.accent)
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .background(IBColors.highlight, in: RoundedRectangle(cornerRadius: 9))
+            }.buttonStyle(IBPressStyle())
+        }
+        .padding(18)
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func rebuildIndex() {
