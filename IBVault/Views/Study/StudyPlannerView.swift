@@ -38,6 +38,40 @@ struct StudyPlannerView: View {
     @State private var mode = StudyCalendarView.Mode.month
     @State private var selectedDay: Date?
 
+    @State var showingUnits = false
+    @State private var selectedSubject: String?
+    @State private var selectedUnit: String?
+    @State private var selectedTopic: String?
+
+    struct UnitCoverage {
+        let unit: CurriculumUnit
+        let sessions: [StudySession]
+        let lastStudied: [String: Date]
+        let topicSessions: [String: [StudySession]]
+
+        static func overview(subject: Subject, sessions: [StudySession]) -> [Self] {
+            let logs = sessions.filter { $0.subjectName == subject.name }.map { session in
+                (session, Set(session.selectedTopicNames + session.subunitEvidence.map(\.topicName)))
+            }
+            return SyllabusSeeder.curriculum(for: subject.name, level: subject.level).map { unit in
+                let names = Set(unit.topics.map(\.name))
+                var dates: [String: Date] = [:]
+                var included: [StudySession] = []
+                var byTopic: [String: [StudySession]] = [:]
+                for (session, topics) in logs {
+                    let matches = names.intersection(topics)
+                    guard !matches.isEmpty else { continue }
+                    included.append(session)
+                    for name in matches {
+                        byTopic[name, default: []].append(session)
+                        dates[name] = max(dates[name] ?? .distantPast, session.startDate)
+                    }
+                }
+                return Self(unit: unit, sessions: included, lastStudied: dates, topicSessions: byTopic)
+            }
+        }
+    }
+
     struct WeekSummary {
         let days: [Date]
         let minutes: [Int]
@@ -62,34 +96,11 @@ struct StudyPlannerView: View {
         NavigationStack {
             GeometryReader { proxy in
                 let wide = proxy.size.width >= 940
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        HStack {
-                            Text("Study sessions").font(.system(size: 29, weight: .bold))
-                            Spacer()
-                            Button {
-                                presentedSheet = .newSession(nil)
-                                IBHaptics.medium()
-                            } label: {
-                                Label("New session", systemImage: "plus")
-                                    .font(.headline).padding(.horizontal, 14).padding(.vertical, 9)
-                                    .foregroundStyle(.white)
-                                    .background(IBColors.accentFill, in: RoundedRectangle(cornerRadius: 9))
-                            }
-                            .buttonStyle(.plain)
-                            .keyboardShortcut("n", modifiers: .command)
-                        }
-                        weeklyOverview(compact: proxy.size.width < 650)
-                        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
-                                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
-                        layout {
-                            agenda
-                            recentSessionsSection.frame(width: wide ? min(430, proxy.size.width * 0.38) : nil)
-                        }
+                ScrollViewReader { reader in
+                    ScrollView {
+                        plannerContent(width: proxy.size.width, wide: wide)
                     }
-                    .frame(maxWidth: 1240)
-                    .padding(proxy.size.width < 650 ? 16 : 26)
-                    .frame(maxWidth: .infinity)
+                    .onChange(of: showingUnits) { _, _ in reader.scrollTo("plannerTop", anchor: .top) }
                 }
             }
             .background(IBColors.canvas)
@@ -139,6 +150,185 @@ struct StudyPlannerView: View {
                 Text("\(plan.subjectName) · \(plan.scheduleLabel). Saved flashcards and completed study history will remain.")
             }
         }
+    }
+
+    private var currentSubject: Subject? {
+        subjects.first { $0.name == selectedSubject }
+            ?? subjects.first { $0.name == recentSessions.first?.subjectName }
+            ?? subjects.sorted { $0.name < $1.name }.first
+    }
+
+    private var coverage: [UnitCoverage] {
+        guard let subject = currentSubject else { return [] }
+        return UnitCoverage.overview(subject: subject, sessions: recentSessions)
+    }
+
+    private func plannerContent(width: CGFloat, wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                Text("Study sessions").font(.system(size: 29, weight: .bold))
+                Spacer()
+                Button {
+                    presentedSheet = .newSession(nil)
+                    IBHaptics.medium()
+                } label: {
+                    Label("New session", systemImage: "plus")
+                        .font(.headline).padding(.horizontal, 14).padding(.vertical, 9)
+                        .foregroundStyle(.white)
+                        .background(IBColors.accentFill, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("n", modifiers: .command)
+            }
+            Picker("View", selection: $showingUnits) {
+                Label("Schedule", systemImage: "calendar").tag(false)
+                Label("Units", systemImage: "books.vertical").tag(true)
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            if !showingUnits { weeklyOverview(compact: width < 650) }
+            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
+                              : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
+            if showingUnits {
+                unitBrowser(wide: wide)
+            } else {
+                layout {
+                    VStack(alignment: .leading, spacing: 22) {
+                        agenda
+                        if wide { unitList(coverage) }
+                    }
+                    recentSessionsSection.frame(width: wide ? min(430, width * 0.38) : nil)
+                }
+            }
+        }
+        .frame(maxWidth: 1240)
+        .padding(width < 650 ? 16 : 26)
+        .id("plannerTop")
+        .frame(maxWidth: .infinity)
+    }
+
+    private func unitBrowser(wide: Bool) -> some View {
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
+                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
+        let units = coverage
+        return layout {
+            unitList(units).frame(width: wide ? 370 : nil)
+            if let entry = units.first(where: { $0.unit.name == selectedUnit }) ?? units.first {
+                unitDetail(entry)
+            }
+        }
+    }
+
+    private func unitList(_ units: [UnitCoverage]) -> some View {
+        let active = units.first { $0.unit.name == selectedUnit } ?? units.first
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Unit overview").font(.title2.bold())
+                Spacer()
+                Menu {
+                    ForEach(subjects.sorted { $0.name < $1.name }) { subject in
+                        Button("\(subject.name) \(subject.level)") {
+                            selectedSubject = subject.name
+                            selectedUnit = nil
+                            selectedTopic = nil
+                        }
+                    }
+                } label: {
+                    Text(currentSubject.map { "\($0.name) \($0.level)" } ?? "Subject")
+                }
+                .fixedSize()
+            }
+            VStack(spacing: 0) {
+                if units.isEmpty {
+                    Text("No syllabus available for this subject.").padding()
+                }
+                ForEach(units, id: \.unit.name) { entry in
+                    let selected = showingUnits && entry.unit.name == active?.unit.name
+                    Button {
+                        selectedUnit = entry.unit.name
+                        selectedTopic = nil
+                        showingUnits = true
+                    } label: {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack {
+                                Text(entry.unit.name).font(.headline)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                            HStack(spacing: 3) {
+                                ForEach(entry.unit.topics, id: \.name) { topic in
+                                    Capsule().fill(entry.lastStudied[topic.name] == nil ? IBColors.surfaceHover : IBColors.accent)
+                                        .frame(height: 6).help(topic.name)
+                                }
+                            }
+                            Text("\(entry.lastStudied.count) of \(entry.unit.topics.count) topics studied")
+                                .font(.callout).foregroundStyle(IBColors.inkSecondary)
+                        }
+                        .padding(16)
+                        .background(selected ? IBColors.accent.opacity(0.10) : Color.clear)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    if entry.unit.name != units.last?.unit.name { Divider() }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .background(IBColors.surface).clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func unitDetail(_ entry: UnitCoverage) -> some View {
+        let sessions = selectedTopic.map { entry.topicSessions[$0] ?? [] } ?? entry.sessions
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(entry.unit.name).font(.title2.bold())
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Topic")
+                    Spacer()
+                    Text("Last studied")
+                }
+                .font(.callout.weight(.semibold)).foregroundStyle(IBColors.inkSecondary)
+                .padding(.horizontal, 16).padding(.vertical, 10).background(IBColors.surfaceRaised)
+                ForEach(entry.unit.topics, id: \.name) { topic in
+                    let date = entry.lastStudied[topic.name]
+                    let selected = selectedTopic == topic.name
+                    Button {
+                        selectedTopic = selected ? nil : topic.name
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: date == nil ? "circle" : "checkmark.circle.fill")
+                                .foregroundStyle(date == nil ? IBColors.inkTertiary : IBColors.success)
+                            Text(topic.name).font(.body.weight(.medium))
+                            Spacer()
+                            Text(date?.formatted(.dateTime.day().month().year()) ?? "Not logged")
+                                .foregroundStyle(IBColors.inkSecondary).fixedSize()
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .background(selected ? IBColors.accent.opacity(0.10) : Color.clear)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Filter sessions by topic")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    if topic.name != entry.unit.topics.last?.name { Divider().padding(.leading, 40) }
+                }
+            }
+            .background(IBColors.surface).clipShape(RoundedRectangle(cornerRadius: 14))
+            HStack {
+                Text("Related sessions (\(sessions.count))").font(.title3.bold())
+                Spacer()
+                if selectedTopic != nil { Button("All topics") { selectedTopic = nil } }
+            }.padding(.top, 4)
+            LazyVStack(spacing: 0) {
+                if sessions.isEmpty { Text("No sessions logged yet.").foregroundStyle(.secondary).padding() }
+                ForEach(sessions, id: \.id) { session in
+                    historyRow(session)
+                    if session.id != sessions.last?.id { Divider() }
+                }
+            }
+            .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func weeklyOverview(compact: Bool) -> some View {
