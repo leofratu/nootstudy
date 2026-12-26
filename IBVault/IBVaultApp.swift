@@ -409,7 +409,7 @@ struct RootView: View {
     }
 
     private func mergeHistoricalEvidenceIfNeeded() {
-        guard !hasMergedHistoricalEvidence else { return }
+        guard !AppEnvironment.isRunningTests, !hasMergedHistoricalEvidence else { return }
         hasMergedHistoricalEvidence = true
         let backupRoot = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("IBVault Backups", isDirectory: true)

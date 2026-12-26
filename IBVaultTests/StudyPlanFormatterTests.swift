@@ -4,6 +4,32 @@ import Foundation
 
 @Suite("Study Plan Formatter Tests")
 struct StudyPlanFormatterTests {
+    @MainActor
+    @Test("Completed blocks open their own history, even when another session has the same subject")
+    func completedBlockDestination() {
+        let plan = StudyPlan(subjectName: "Life", topicName: "AI", scheduledDate: Date())
+        let logged = StudySession(subjectName: "Life", topicsCovered: "AI", startDate: Date(),
+                                  cardsReviewed: 0, correctCount: 0, xpEarned: 450, sourcePlanID: plan.id)
+        let other = StudySession(subjectName: "Life", topicsCovered: "AI", startDate: Date(),
+                                 cardsReviewed: 0, correctCount: 0, xpEarned: 0)
+        typealias Sheet = StudyPlannerView.PresentedSheet
+        #expect(Sheet.destination(for: plan, sessions: [logged]).id == Sheet.plan(plan).id)
+        plan.isCompleted = true
+        #expect(Sheet.destination(for: plan, sessions: [other, logged]).id == Sheet.history(logged).id)
+        #expect(Sheet.destination(for: plan, sessions: [other]).id == Sheet.completed(plan).id)
+    }
+
+    @MainActor
+    @Test("The planner week runs Monday to Monday across a year boundary")
+    func plannerWeek() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 1
+        let sunday = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 14)))
+        let week = StudyCalendarView.week(containing: sunday, calendar: calendar)
+        #expect(week.start == calendar.date(from: DateComponents(year: 2026, month: 12, day: 28)))
+        #expect(week.end == calendar.date(from: DateComponents(year: 2027, month: 1, day: 4)))
+        #expect(StudyCalendarView.week(containing: sunday, offset: 1, calendar: calendar).start == week.end)
+    }
 
     @Test("Planning starts round up to the next local quarter hour")
     func planningStartRoundsForward() throws {
