@@ -5,33 +5,21 @@ import SwiftData
 /// timeline hit targets: every day has one visible scheduling action and every
 /// plan has one predictable tap target.
 struct StudyCalendarView: View {
+    enum Mode { case month, week, upcoming }
+
+    let now: Date
     let plans: [StudyPlan]
+    let remainingToday: Int
+    let upcoming: [StudyPlan]
+    let mode: Mode
+    let sessions: [StudySession]
+    @Binding var selectedDay: Date?
     let onTapPlan: (StudyPlan) -> Void
     let onDeletePlan: ((StudyPlan) -> Void)?
     let onSchedule: ((Date) -> Void)?
 
     @State private var selectedWeekOffset = 0
-    let now: Date
-    let remainingToday: Int
-    let upcoming: [StudyPlan]?
-
-    init(
-        now: Date,
-        plans: [StudyPlan],
-        remainingToday: Int,
-        upcoming: [StudyPlan]?,
-        onTapPlan: @escaping (StudyPlan) -> Void,
-        onDeletePlan: ((StudyPlan) -> Void)? = nil,
-        onSchedule: ((Date) -> Void)? = nil
-    ) {
-        self.now = now
-        self.remainingToday = remainingToday
-        self.upcoming = upcoming
-        self.plans = plans
-        self.onTapPlan = onTapPlan
-        self.onDeletePlan = onDeletePlan
-        self.onSchedule = onSchedule
-    }
+    @State private var monthAnchor: Date?
 
     private var week: DateInterval {
         Self.week(containing: now, offset: selectedWeekOffset)
@@ -57,7 +45,9 @@ struct StudyCalendarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let upcoming {
+            if mode == .month {
+                monthView
+            } else if mode == .upcoming {
                 if upcoming.isEmpty {
                     Text("No upcoming sessions.").foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(28)
@@ -80,14 +70,106 @@ struct StudyCalendarView: View {
                 }
             }
         }
-        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 14))
+        .background(IBColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    static func monthGrid(containing date: Date, calendar: Calendar = IBLocalClock.calendar) -> [Date] {
+        guard let month = calendar.dateInterval(of: .month, for: date),
+              let last = calendar.date(byAdding: .day, value: -1, to: month.end) else { return [] }
+        let start = week(containing: month.start, calendar: calendar).start
+        let end = week(containing: last, calendar: calendar).end
+        let count = calendar.dateComponents([.day], from: start, to: end).day ?? 0
+        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    private var monthView: some View {
+        let calendar = IBLocalClock.calendar
+        let anchor = monthAnchor ?? now
+        let dates = Self.monthGrid(containing: anchor)
+        let logs = Dictionary(grouping: sessions) { calendar.startOfDay(for: $0.startDate) }
+        let scheduled = Set(plans.filter { !$0.isCompleted }.map { calendar.startOfDay(for: $0.scheduledDate) })
+        let focus = selectedDay ?? now
+        return VStack(spacing: 0) {
+            HStack {
+                Text(anchor, format: .dateTime.month(.wide).year()).font(.title3.bold())
+                Spacer()
+                Button { moveMonth(-1) } label: { Image(systemName: "chevron.left") }
+                    .accessibilityLabel("Previous month")
+                Button("Today") { monthAnchor = nil; selectedDay = calendar.startOfDay(for: now) }
+                Button { moveMonth(1) } label: { Image(systemName: "chevron.right") }
+                    .accessibilityLabel("Next month")
+            }
+            .padding(16)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
+                ForEach(dates.prefix(7).indices, id: \.self) { index in
+                    Text(dates[index], format: .dateTime.weekday(.abbreviated))
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 4)
+                }
+                ForEach(dates, id: \.self) { date in
+                    monthCell(date, logs: logs[date] ?? [], scheduled: scheduled.contains(date))
+                }
+            }
+            .padding(.horizontal, 12)
+            HStack(spacing: 6) {
+                Circle().fill(IBColors.accent).frame(width: 7, height: 7)
+                Text("Time studied")
+                Circle().fill(IBColors.warning).frame(width: 7, height: 7).padding(.leading, 10)
+                Text("Scheduled")
+                Spacer()
+            }
+            .font(.caption).foregroundStyle(.secondary).padding(16)
+            if calendar.isDate(focus, equalTo: anchor, toGranularity: .month) {
+                Divider()
+                dayRow(focus)
+            }
+        }
+    }
+
+    private func moveMonth(_ offset: Int) {
+        let calendar = IBLocalClock.calendar
+        let start = calendar.dateInterval(of: .month, for: monthAnchor ?? now)?.start ?? now
+        monthAnchor = calendar.date(byAdding: .month, value: offset, to: start)
+        selectedDay = nil
+    }
+
+    private func monthCell(_ date: Date, logs: [StudySession], scheduled: Bool) -> some View {
+        let calendar = IBLocalClock.calendar
+        let selected = selectedDay == date
+        let today = calendar.isDate(date, inSameDayAs: now)
+        let inMonth = calendar.isDate(date, equalTo: monthAnchor ?? now, toGranularity: .month)
+        let minutes = Int(logs.reduce(0) { $0 + max(0, $1.duration) } / 60)
+        let duration = logs.isEmpty ? "" : (minutes == 0 ? "<1m" : Self.formatMinutes(minutes))
+        let shape = RoundedRectangle(cornerRadius: 9)
+        return Button {
+            selectedDay = selected ? nil : date
+            if !inMonth { monthAnchor = date }
+        } label: {
+            VStack(spacing: 3) {
+                Text(date, format: .dateTime.day())
+                    .font(.body.weight(today || !logs.isEmpty ? .bold : .regular))
+                    .foregroundStyle(selected ? .white : (inMonth ? IBColors.ink : IBColors.inkTertiary))
+                Text(duration).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(selected ? .white : IBColors.accent)
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(selected ? IBColors.accentFill : logs.isEmpty ? Color.clear : IBColors.accent.opacity(0.10), in: shape)
+            .overlay { if today { shape.strokeBorder(IBColors.accent, lineWidth: 1.5) } }
+            .overlay(alignment: .topTrailing) {
+                if scheduled { Circle().fill(IBColors.warning).frame(width: 6, height: 6).padding(5) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(date.formatted(date: .long, time: .omitted)), \(logs.count) logged, \(duration)\(scheduled ? ", scheduled" : "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(weekRange).font(.headline)
-                Text("\(weekPlans.count) \(weekPlans.count == 1 ? "session" : "sessions")  ·  \(formatMinutes(totalMinutes)) planned")
+                Text("\(weekPlans.count) \(weekPlans.count == 1 ? "session" : "sessions")  ·  \(Self.formatMinutes(totalMinutes)) planned")
                     .font(.caption).foregroundStyle(IBColors.inkSecondary)
             }
             Spacer()
@@ -117,7 +199,7 @@ struct StudyCalendarView: View {
 
     private func dayRow(_ day: Date) -> some View {
         let isToday = IBLocalClock.calendar.isDate(day, inSameDayAs: now)
-        let dayPlans = weekPlans.filter { IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: day) }
+        let dayPlans = plans.filter { IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: day) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
 
         return HStack(alignment: .top, spacing: 12) {
@@ -135,8 +217,10 @@ struct StudyCalendarView: View {
                 if isToday && remainingToday > 0 {
                     Text("\(remainingToday) left today").font(.caption.bold()).foregroundStyle(IBColors.accent).padding(.leading, 10)
                 }
-                if dayPlans.isEmpty {
-                    Text(isToday ? "No sessions today" : "")
+                if dayPlans.isEmpty && mode == .month {
+                    Text("No plans for this day").font(.callout).foregroundStyle(.secondary)
+                } else if dayPlans.isEmpty {
+                    Text(isToday ? "Nothing scheduled" : "")
                         .font(.callout)
                         .foregroundStyle(IBColors.inkSecondary)
                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -188,7 +272,7 @@ struct StudyCalendarView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(plan.isActive ? "Now" : timeLabel(plan.scheduledDate))
                         .font(.caption.weight(.semibold).monospacedDigit())
-                    Text(formatMinutes(plan.durationMinutes))
+                    Text(Self.formatMinutes(plan.durationMinutes))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(IBColors.inkSecondary)
                     if plan.isCompleted {
@@ -239,7 +323,7 @@ struct StudyCalendarView: View {
         IBLocalClock.formatter(dateFormat: "HH:mm").string(from: date)
     }
 
-    private func formatMinutes(_ minutes: Int) -> String {
+    static func formatMinutes(_ minutes: Int) -> String {
         let hours = minutes / 60
         let remainder = minutes % 60
         if hours == 0 { return "\(remainder)m" }

@@ -34,10 +34,9 @@ struct StudyPlannerView: View {
     @State private var now = IBLocalClock.now
     @State private var presentedSheet: PresentedSheet?
     @State private var planPendingDeletion: StudyPlan?
-
-
     @State private var search = ""
-    @State private var showingUpcoming = false
+    @State private var mode = StudyCalendarView.Mode.month
+    @State private var selectedDay: Date?
 
     struct WeekSummary {
         let days: [Date]
@@ -192,16 +191,18 @@ struct StudyPlannerView: View {
         let today = plans.filter { !$0.isCompleted && IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: now) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Schedule").font(.title2.bold())
+                Text("Calendar").font(.title2.bold())
                 Spacer()
-                Picker("Schedule", selection: $showingUpcoming) {
-                    Text("Week").tag(false)
-                    Text("Upcoming (\(upcoming.count))").tag(true)
+                Picker("Schedule", selection: $mode) {
+                    Text("Month").tag(StudyCalendarView.Mode.month)
+                    Text("Week").tag(StudyCalendarView.Mode.week)
+                    Text("Upcoming (\(upcoming.count))").tag(StudyCalendarView.Mode.upcoming)
                 }
                 .labelsHidden().pickerStyle(.segmented).fixedSize()
+                .onChange(of: mode) { _, _ in selectedDay = nil }
             }
             StudyCalendarView(now: now, plans: plans, remainingToday: today.count,
-                              upcoming: showingUpcoming ? upcoming : nil) { plan in
+                              upcoming: upcoming, mode: mode, sessions: recentSessions, selectedDay: $selectedDay) { plan in
                 openPlan(plan)
             } onDeletePlan: { plan in
                 planPendingDeletion = plan
@@ -214,8 +215,11 @@ struct StudyPlannerView: View {
 
     private var matches: [StudySession] {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return recentSessions }
-        return recentSessions.filter {
+        let dated = selectedDay.map { day in
+            recentSessions.filter { IBLocalClock.calendar.isDate($0.startDate, inSameDayAs: day) }
+        } ?? recentSessions
+        guard !term.isEmpty else { return dated }
+        return dated.filter {
             $0.subjectName.localizedStandardContains(term) || $0.scopeSummary.localizedStandardContains(term)
                 || ($0.notes?.localizedStandardContains(term) ?? false)
         }
@@ -225,9 +229,13 @@ struct StudyPlannerView: View {
         let results = matches
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("History").font(.title2.bold())
+                Text("Past sessions").font(.title2.bold())
                 Spacer()
-                Text("\(results.count)").foregroundStyle(.secondary).monospacedDigit()
+                if let selectedDay {
+                    Button { self.selectedDay = nil } label: {
+                        Label(selectedDay.formatted(.dateTime.day().month().year()), systemImage: "xmark.circle.fill")
+                    }.help("Show all dates")
+                }
             }
             VStack(spacing: 0) {
                 HStack {
@@ -240,6 +248,16 @@ struct StudyPlannerView: View {
                 }
                 .padding(14)
                 Divider()
+                if !results.isEmpty {
+                    HStack {
+                        Text("\(results.count) \(results.count == 1 ? "session" : "sessions")")
+                        Spacer()
+                        Text("\(StudyCalendarView.formatMinutes(Int(results.reduce(0) { $0 + max(0, $1.duration) } / 60)))  ·  \(results.reduce(0) { $0 + $1.xpEarned }) XP")
+                    }
+                    .font(.callout.weight(.medium)).foregroundStyle(IBColors.inkSecondary)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(IBColors.surfaceRaised)
+                }
                 if results.isEmpty {
                     Text(recentSessions.isEmpty ? "Logged sessions will appear here." : "No matching sessions.")
                         .foregroundStyle(.secondary).padding(24)
