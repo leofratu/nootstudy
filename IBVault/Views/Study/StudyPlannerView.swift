@@ -4,6 +4,7 @@ import SwiftData
 struct StudyPlannerView: View {
     enum PresentedSheet: Identifiable {
         case newSession(Date?)
+        case topic(Subject, String)
         case plan(StudyPlan)
         case history(StudySession)
         case completed(StudyPlan)
@@ -19,6 +20,7 @@ struct StudyPlannerView: View {
 
         var id: String {
             switch self {
+            case .topic(let subject, let topic): return "topic-\(subject.id)-\(topic)"
             case .newSession: return "new-session"
             case .plan(let plan): return "plan-\(plan.id.uuidString)"
             case .history(let session): return "history-\(session.id)"
@@ -41,13 +43,31 @@ struct StudyPlannerView: View {
     @State var showingUnits = false
     @State private var selectedSubject: String?
     @State private var selectedUnit: String?
-    @State private var selectedTopic: String?
+    @State var selectedTopic: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+
+    private var summaryGradient: LinearGradient {
+        LinearGradient(colors: [Color(red: 0.10, green: 0.17, blue: 0.43), Color(red: 0.14, green: 0.28, blue: 0.78)],
+                       startPoint: .leading, endPoint: .trailing)
+    }
+
+    private var motion: Animation? { reduceMotion ? nil : .smooth(duration: 0.26) }
+    private var reveal: AnyTransition {
+        reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6))
+    }
 
     struct UnitCoverage {
         let unit: CurriculumUnit
         let sessions: [StudySession]
         let lastStudied: [String: Date]
         let topicSessions: [String: [StudySession]]
+
+        func topicSummary(for session: StudySession) -> String {
+            unit.topics.map(\.name).filter { name in
+                topicSessions[name]?.contains { $0.id == session.id } == true
+            }.joined(separator: ", ")
+        }
 
         static func overview(subject: Subject, sessions: [StudySession]) -> [Self] {
             let logs = sessions.filter { $0.subjectName == subject.name }.map { session in
@@ -100,7 +120,9 @@ struct StudyPlannerView: View {
                     ScrollView {
                         plannerContent(width: proxy.size.width, wide: wide)
                     }
-                    .onChange(of: showingUnits) { _, _ in reader.scrollTo("plannerTop", anchor: .top) }
+                    .onChange(of: showingUnits) { _, _ in
+                        withAnimation(motion) { reader.scrollTo("plannerTop", anchor: .top) }
+                    }
                 }
             }
             .background(IBColors.canvas)
@@ -113,6 +135,8 @@ struct StudyPlannerView: View {
             }
             .sheet(item: $presentedSheet) { sheet in
                 switch sheet {
+                case .topic(let subject, let topic):
+                    NewStudySessionView(subject: subject, topic: topic)
                 case .newSession(let date):
                     NewStudySessionView(initialScheduledDate: date)
                 case .plan(let plan):
@@ -180,16 +204,33 @@ struct StudyPlannerView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut("n", modifiers: .command)
             }
-            Picker("View", selection: $showingUnits) {
-                Label("Schedule", systemImage: "calendar").tag(false)
-                Label("Units", systemImage: "books.vertical").tag(true)
+            HStack(spacing: 24) {
+                ForEach([false, true], id: \.self) { units in
+                    let active = showingUnits == units
+                    Button { showingUnits = units } label: {
+                        Label(units ? "Units" : "Schedule", systemImage: units ? "books.vertical" : "calendar")
+                            .font(.headline)
+                            .foregroundStyle(active ? IBColors.accent : IBColors.inkSecondary)
+                            .padding(.bottom, 11)
+                            .overlay(alignment: .bottom) {
+                                if active {
+                                    Capsule().fill(IBColors.accent).frame(height: 3)
+                                        .matchedGeometryEffect(id: "tab", in: selection)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+                Spacer()
             }
-            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            .background(alignment: .bottom) { Divider() }
             if !showingUnits { weeklyOverview(compact: width < 650) }
             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
                               : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
             if showingUnits {
-                unitBrowser(wide: wide)
+                unitBrowser(wide: wide).transition(reveal)
             } else {
                 layout {
                     VStack(alignment: .leading, spacing: 22) {
@@ -200,6 +241,7 @@ struct StudyPlannerView: View {
                 }
             }
         }
+        .animation(motion, value: showingUnits)
         .frame(maxWidth: 1240)
         .padding(width < 650 ? 16 : 26)
         .id("plannerTop")
@@ -211,124 +253,176 @@ struct StudyPlannerView: View {
                           : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
         let units = coverage
         return layout {
-            unitList(units).frame(width: wide ? 370 : nil)
+            unitList(units).frame(width: wide ? 302 : nil)
             if let entry = units.first(where: { $0.unit.name == selectedUnit }) ?? units.first {
                 unitDetail(entry)
+                    .id(entry.unit.name)
+                    .transition(reveal)
             }
         }
+        .animation(motion, value: selectedUnit)
+        .animation(motion, value: selectedSubject)
     }
 
     private func unitList(_ units: [UnitCoverage]) -> some View {
         let active = units.first { $0.unit.name == selectedUnit } ?? units.first
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Unit overview").font(.title2.bold())
-                Spacer()
-                Menu {
-                    ForEach(subjects.sorted { $0.name < $1.name }) { subject in
-                        Button("\(subject.name) \(subject.level)") {
-                            selectedSubject = subject.name
-                            selectedUnit = nil
-                            selectedTopic = nil
-                        }
-                    }
-                } label: {
-                    Text(currentSubject.map { "\($0.name) \($0.level)" } ?? "Subject")
-                }
-                .fixedSize()
-            }
-            VStack(spacing: 0) {
-                if units.isEmpty {
-                    Text("No syllabus available for this subject.").padding()
-                }
-                ForEach(units, id: \.unit.name) { entry in
-                    let selected = showingUnits && entry.unit.name == active?.unit.name
-                    Button {
-                        selectedUnit = entry.unit.name
+        let studied = units.reduce(0) { $0 + $1.lastStudied.count }
+        let total = units.reduce(0) { $0 + $1.unit.topics.count }
+        return VStack(alignment: .leading, spacing: 6) {
+            Menu {
+                ForEach(subjects.sorted { $0.name < $1.name }) { subject in
+                    Button("\(subject.name) \(subject.level)") {
+                        selectedSubject = subject.name
+                        selectedUnit = nil
                         selectedTopic = nil
-                        showingUnits = true
-                    } label: {
-                        VStack(alignment: .leading, spacing: 9) {
-                            HStack {
-                                Text(entry.unit.name).font(.headline)
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption.bold())
-                            }
-                            HStack(spacing: 3) {
-                                ForEach(entry.unit.topics, id: \.name) { topic in
-                                    Capsule().fill(entry.lastStudied[topic.name] == nil ? IBColors.surfaceHover : IBColors.accent)
-                                        .frame(height: 6).help(topic.name)
-                                }
-                            }
-                            Text("\(entry.lastStudied.count) of \(entry.unit.topics.count) topics studied")
-                                .font(.callout).foregroundStyle(IBColors.inkSecondary)
-                        }
-                        .padding(16)
-                        .background(selected ? IBColors.accent.opacity(0.10) : Color.clear)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    if entry.unit.name != units.last?.unit.name { Divider() }
                 }
+            } label: {
+                HStack {
+                    Text(currentSubject.map { "\($0.name) \($0.level)" } ?? "Subject")
+                        .font(.title3.bold())
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
             }
-            .frame(maxWidth: .infinity)
-            .background(IBColors.surface).clipShape(RoundedRectangle(cornerRadius: 14))
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            Text(units.isEmpty ? "No syllabus available" : "\(studied) of \(total) topics studied")
+                .font(.callout).foregroundStyle(IBColors.inkSecondary)
+                .padding(.horizontal, 10)
+            Divider().padding(.vertical, 8)
+            ForEach(units, id: \.unit.name) { entry in
+                let selected = showingUnits && entry.unit.name == active?.unit.name
+                Button {
+                    selectedUnit = entry.unit.name
+                    selectedTopic = nil
+                    showingUnits = true
+                } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle().stroke(IBColors.surfaceHover, lineWidth: 3)
+                            Circle().trim(from: 0, to: CGFloat(entry.lastStudied.count) / CGFloat(max(1, entry.unit.topics.count)))
+                                .stroke(IBColors.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        }
+                        .frame(width: 24, height: 24)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(entry.unit.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            Text("\(entry.lastStudied.count) / \(entry.unit.topics.count) topics")
+                                .font(.caption.monospacedDigit()).foregroundStyle(IBColors.inkSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.bold()).opacity(selected ? 1 : 0)
+                    }
+                    .foregroundStyle(selected ? IBColors.accent : IBColors.ink)
+                    .padding(12)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 10).fill(IBColors.accent.opacity(0.10))
+                                .matchedGeometryEffect(id: "unit", in: selection)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .hoverHighlight()
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func unitDetail(_ entry: UnitCoverage) -> some View {
         let sessions = selectedTopic.map { entry.topicSessions[$0] ?? [] } ?? entry.sessions
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(entry.unit.name).font(.title2.bold())
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Topic")
-                    Spacer()
-                    Text("Last studied")
-                }
-                .font(.callout.weight(.semibold)).foregroundStyle(IBColors.inkSecondary)
-                .padding(.horizontal, 16).padding(.vertical, 10).background(IBColors.surfaceRaised)
-                ForEach(entry.unit.topics, id: \.name) { topic in
-                    let date = entry.lastStudied[topic.name]
-                    let selected = selectedTopic == topic.name
-                    Button {
-                        selectedTopic = selected ? nil : topic.name
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: date == nil ? "circle" : "checkmark.circle.fill")
-                                .foregroundStyle(date == nil ? IBColors.inkTertiary : IBColors.success)
-                            Text(topic.name).font(.body.weight(.medium))
-                            Spacer()
-                            Text(date?.formatted(.dateTime.day().month().year()) ?? "Not logged")
-                                .foregroundStyle(IBColors.inkSecondary).fixedSize()
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .background(selected ? IBColors.accent.opacity(0.10) : Color.clear)
-                        .contentShape(Rectangle())
+        let remaining = entry.unit.topics.count - entry.lastStudied.count
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(entry.unit.name).font(.system(size: 22, weight: .bold))
+                HStack(spacing: 5) {
+                    ForEach(entry.unit.topics, id: \.name) { topic in
+                        Capsule().fill(entry.lastStudied[topic.name] == nil ? Color.white.opacity(0.23) : Color.white)
+                            .frame(height: 6).help(topic.name)
                     }
-                    .buttonStyle(.plain)
-                    .help("Filter sessions by topic")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    if topic.name != entry.unit.topics.last?.name { Divider().padding(.leading, 40) }
+                }
+                Text("\(entry.lastStudied.count) studied   ·   \(remaining) remaining")
+                    .font(.callout.weight(.medium))
+            }
+            .foregroundStyle(.white)
+            .padding(20)
+            .background(summaryGradient, in: RoundedRectangle(cornerRadius: 16))
+
+            VStack(spacing: 0) {
+                ForEach(entry.unit.topics, id: \.name) { topic in
+                    topicRow(topic, date: entry.lastStudied[topic.name])
+                    if topic.name != entry.unit.topics.last?.name { Divider().padding(.leading, 46) }
                 }
             }
             .background(IBColors.surface).clipShape(RoundedRectangle(cornerRadius: 14))
             HStack {
-                Text("Related sessions (\(sessions.count))").font(.title3.bold())
+                Text("Related sessions").font(.title3.bold())
+                Text("\(sessions.count)").foregroundStyle(.secondary)
                 Spacer()
                 if selectedTopic != nil { Button("All topics") { selectedTopic = nil } }
-            }.padding(.top, 4)
+            }
+            if !sessions.isEmpty {
+                Text("Time, scores and XP are for each full session.")
+                    .font(.callout).foregroundStyle(IBColors.inkSecondary).padding(.top, -8)
+            }
             LazyVStack(spacing: 0) {
                 if sessions.isEmpty { Text("No sessions logged yet.").foregroundStyle(.secondary).padding() }
                 ForEach(sessions, id: \.id) { session in
-                    historyRow(session)
+                    historyRow(session, focus: entry.topicSummary(for: session))
                     if session.id != sessions.last?.id { Divider() }
                 }
             }
             .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 14))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(motion, value: selectedTopic)
+    }
+
+    private func topicRow(_ topic: CurriculumTopic, date: Date?) -> some View {
+        let selected = selectedTopic == topic.name
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { selectedTopic = selected ? nil : topic.name } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: date == nil ? "circle" : "checkmark.circle.fill")
+                        .foregroundStyle(date == nil ? IBColors.inkTertiary : IBColors.success)
+                        .accessibilityLabel(date == nil ? "Not studied" : "Studied")
+                    Text(topic.name).font(.body.weight(.medium))
+                    Spacer()
+                    if let date {
+                        Text(date, format: .dateTime.day().month().year())
+                            .font(.callout).foregroundStyle(IBColors.inkSecondary)
+                    }
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                        .rotationEffect(.degrees(selected ? 90 : 0)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .contentShape(Rectangle()).hoverHighlight()
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if selected {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(topic.subtopics, id: \.self) { subtopic in
+                        Text("•  \(subtopic)").foregroundStyle(IBColors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let subject = currentSubject {
+                        Button { presentedSheet = .topic(subject, topic.name) } label: {
+                            Label("Plan session", systemImage: "calendar.badge.plus")
+                        }
+                        .buttonStyle(.borderedProminent).tint(IBColors.accentFill)
+                    }
+                }
+                .padding(.leading, 44).padding(.trailing, 16).padding(.bottom, 14)
+                .transition(reveal)
+            }
+        }
+        .background(selected ? IBColors.accent.opacity(0.06) : Color.clear)
     }
 
     private func weeklyOverview(compact: Bool) -> some View {
@@ -371,8 +465,7 @@ struct StudyPlannerView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, compact ? 16 : 26)
         .padding(.vertical, 18)
-        .background(LinearGradient(colors: [Color(red: 0.10, green: 0.17, blue: 0.43), Color(red: 0.14, green: 0.28, blue: 0.78)],
-                                   startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 16))
+        .background(summaryGradient, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var agenda: some View {
@@ -464,8 +557,8 @@ struct StudyPlannerView: View {
         }
     }
 
-    private func historyRow(_ session: StudySession) -> some View {
-        SessionHistoryRow(session: session) {
+    private func historyRow(_ session: StudySession, focus: String? = nil) -> some View {
+        SessionHistoryRow(session: session, focus: focus) {
             presentedSheet = .history(session)
         } revise: {
             presentedSheet = .review(session)
@@ -534,6 +627,7 @@ struct StudyPlannerView: View {
 
 struct SessionHistoryRow: View {
     let session: StudySession
+    var focus: String? = nil
     let open: () -> Void
     let revise: () -> Void
 
@@ -552,8 +646,8 @@ struct SessionHistoryRow: View {
                     .fixedSize()
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(session.subjectName).font(.system(size: 15, weight: .semibold)).lineLimit(2)
-                        if session.scopeSummary != session.subjectName && !session.scopeSummary.isEmpty {
+                        Text(focus ?? session.subjectName).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                        if focus == nil && session.scopeSummary != session.subjectName && !session.scopeSummary.isEmpty {
                             Text(session.scopeSummary).font(.callout).lineLimit(2)
                                 .foregroundStyle(IBColors.inkSecondary)
                         }
