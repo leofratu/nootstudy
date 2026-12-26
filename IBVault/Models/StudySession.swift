@@ -44,6 +44,7 @@ nonisolated final class StudySession {
         let minutes = Int(duration / 60)
         if minutes < 1 { return "<1 min" }
         if minutes < 60 { return "\(minutes) min" }
+        if minutes.isMultiple(of: 60) { return "\(minutes / 60)h" }
         return "\(minutes / 60)h \(minutes % 60)m"
     }
 

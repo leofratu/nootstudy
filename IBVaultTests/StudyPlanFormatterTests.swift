@@ -5,6 +5,17 @@ import Foundation
 @Suite("Study Plan Formatter Tests")
 struct StudyPlanFormatterTests {
     @MainActor
+    @Test("History omits zero minutes for whole hours and preserves partial hours")
+    func historyDuration() {
+        let start = Date()
+        let session = StudySession(subjectName: "Life", topicsCovered: "AI", startDate: start,
+                                   endDate: start.addingTimeInterval(3600), cardsReviewed: 18, correctCount: 11, xpEarned: 90)
+        #expect(session.durationFormatted == "1h")
+        session.endDate = start.addingTimeInterval(3900)
+        #expect(session.durationFormatted == "1h 5m")
+    }
+
+    @MainActor
     @Test("Month grid includes full Monday weeks across years and leap days")
     func monthGrid() throws {
         let calendar = Calendar(identifier: .gregorian)

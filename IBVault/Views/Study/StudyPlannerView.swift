@@ -275,45 +275,12 @@ struct StudyPlannerView: View {
     }
 
     private func historyRow(_ session: StudySession) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                presentedSheet = .history(session)
-            } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Circle().fill(IBColors.subjectColor(for: session.subjectName)).frame(width: 8, height: 8)
-                        Text(session.subjectName).font(.headline).lineLimit(1)
-                        Spacer(minLength: 0)
-                        if session.xpEarned > 0 {
-                            Text("+\(session.xpEarned) XP").font(.caption.bold()).foregroundStyle(IBColors.accent)
-                        }
-                    }
-                    if !session.scopeSummary.isEmpty {
-                        Text(session.scopeSummary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    HStack(spacing: 6) {
-                        Text(session.startDate, format: .dateTime.day().month().hour().minute())
-                        Text("·")
-                        Text(session.durationFormatted)
-                        if session.cardsReviewed > 0 {
-                            Label("\(session.cardsReviewed)", systemImage: "square.stack")
-                            retentionBadge(session.retentionPercent)
-                        }
-                    }
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("View session details")
-            Button("Revise") {
-                presentedSheet = .review(session)
-                IBHaptics.light()
-            }
-            .buttonStyle(.bordered)
+        SessionHistoryRow(session: session) {
+            presentedSheet = .history(session)
+        } revise: {
+            presentedSheet = .review(session)
+            IBHaptics.light()
         }
-        .padding(14)
     }
 
     private func historySheet(subject: String, date: Date, duration: String, scope: String, notes: String?, xp: Int?) -> some View {
@@ -350,16 +317,6 @@ struct StudyPlannerView: View {
         .frame(width: 540, height: 410)
     }
 
-    private func retentionBadge(_ percent: Int) -> some View {
-        let color: Color = percent >= 80 ? IBColors.success : percent >= 50 ? IBColors.warning : IBColors.danger
-        return Text("\(percent)%")
-            .font(.system(size: 11, weight: .bold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.1)))
-            .foregroundStyle(color)
-    }
-
     private func openPlan(_ plan: StudyPlan) {
         presentedSheet = .destination(for: plan, sessions: recentSessions)
         IBHaptics.light()
@@ -382,5 +339,73 @@ struct StudyPlannerView: View {
 
     private func subject(named name: String) -> Subject? {
         subjects.first(where: { $0.name == name })
+    }
+}
+
+struct SessionHistoryRow: View {
+    let session: StudySession
+    let open: () -> Void
+    let revise: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button(action: open) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 1) {
+                        Text(session.startDate, format: .dateTime.month(.abbreviated))
+                            .textCase(.uppercase).font(.caption.bold()).foregroundStyle(IBColors.inkSecondary)
+                        Text(session.startDate, format: .dateTime.day())
+                            .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    }
+                    .frame(minWidth: 42, minHeight: 48)
+                    .background(IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 9))
+                    .fixedSize()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.subjectName).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                        if session.scopeSummary != session.subjectName && !session.scopeSummary.isEmpty {
+                            Text(session.scopeSummary).font(.callout).lineLimit(2)
+                                .foregroundStyle(IBColors.inkSecondary)
+                        }
+                        HStack(spacing: 6) {
+                            Text(session.startDate, format: .dateTime.hour().minute())
+                            Text("·")
+                            Text(session.durationFormatted)
+                        }
+                        .monospacedDigit().padding(.top, 2)
+                        if session.cardsReviewed > 0 {
+                            Text("\(session.correctCount) of \(session.cardsReviewed) cards correct (\(session.retentionPercent)%)")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(IBColors.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("View session details")
+            VStack(alignment: .trailing, spacing: 12) {
+                if session.xpEarned > 0 {
+                    Text("+\(session.xpEarned) XP").font(.callout.weight(.semibold))
+                        .foregroundStyle(IBColors.inkSecondary)
+                }
+                Button(action: revise) {
+                    HStack(spacing: 4) {
+                        Text("Revise")
+                        Image(systemName: "arrow.right").font(.caption.bold())
+                    }
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(IBColors.accent)
+                    .padding(.vertical, 6).padding(.horizontal, 9)
+                    .background(IBColors.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Revise \(session.subjectName)")
+            }
+            .fixedSize()
+        }
+        .padding(16)
     }
 }
