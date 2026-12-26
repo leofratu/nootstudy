@@ -5,6 +5,24 @@ import Foundation
 @Suite("Study Plan Formatter Tests")
 struct StudyPlanFormatterTests {
     @MainActor
+    @Test("Weekly chart excludes future and prior-week logs and places Sunday last")
+    func weekSummary() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 14)))
+        let sessions = [-7, -6, 0, 1].map { offset in
+            let start = calendar.date(byAdding: .day, value: offset, to: now)!
+            let session = StudySession(subjectName: "Life", topicsCovered: "AI", startDate: start,
+                                       cardsReviewed: 0, correctCount: 0, xpEarned: 30)
+            session.endDate = start.addingTimeInterval(1800)
+            return session
+        }
+        let summary = StudyPlannerView.WeekSummary(sessions: sessions, now: now, calendar: calendar)
+        #expect(summary.minutes == [30, 0, 0, 0, 0, 0, 30])
+        #expect(summary.count == 2)
+        #expect(summary.xp == 60)
+    }
+
+    @MainActor
     @Test("Completed blocks open their own history, even when another session has the same subject")
     func completedBlockDestination() {
         let plan = StudyPlan(subjectName: "Life", topicName: "AI", scheduledDate: Date())
