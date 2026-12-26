@@ -2,15 +2,27 @@ import SwiftUI
 import SwiftData
 
 struct StudyPlannerView: View {
-    private enum PresentedSheet: Identifiable {
+    enum PresentedSheet: Identifiable {
         case newSession(Date?)
         case plan(StudyPlan)
+        case history(StudySession)
+        case completed(StudyPlan)
         case review(StudySession)
+
+        static func destination(for plan: StudyPlan, sessions: [StudySession]) -> Self {
+            guard plan.isCompleted else { return .plan(plan) }
+            if let session = sessions.first(where: { $0.sourcePlanID == plan.id }) {
+                return .history(session)
+            }
+            return .completed(plan)
+        }
 
         var id: String {
             switch self {
             case .newSession: return "new-session"
             case .plan(let plan): return "plan-\(plan.id.uuidString)"
+            case .history(let session): return "history-\(session.id)"
+            case .completed(let plan): return "completed-\(plan.id)"
             case .review(let session): return "review-\(session.id.uuidString)"
             }
         }
@@ -19,7 +31,7 @@ struct StudyPlannerView: View {
     @Query(sort: \StudyPlan.scheduledDate, order: .forward) private var allPlans: [StudyPlan]
     @Query(sort: \StudySession.startDate, order: .reverse) private var recentSessions: [StudySession]
     @Query private var subjects: [Subject]
-    @State private var selectedScheduleSlot: Date?
+    @State private var now = IBLocalClock.now
     @State private var presentedSheet: PresentedSheet?
     @State private var planPendingDeletion: StudyPlan?
 
@@ -28,25 +40,21 @@ struct StudyPlannerView: View {
         // prevents a same-day plan appearing in both "Today" and "Upcoming".
         allPlans.filter {
             !$0.isFollowUpReview && ($0.isUpcoming || $0.isActive) &&
-                !IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: IBLocalClock.now)
+                !IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: now)
         }
     }
 
     private var todayPlans: [StudyPlan] {
-        let today = IBLocalClock.calendar.startOfDay(for: IBLocalClock.now)
+        let today = IBLocalClock.calendar.startOfDay(for: now)
         let tomorrow = IBLocalClock.calendar.date(byAdding: .day, value: 1, to: today) ?? today
         return allPlans.filter {
             !$0.isFollowUpReview && $0.scheduledDate >= today && $0.scheduledDate < tomorrow && !$0.isCompleted
         }
     }
 
-    private var completedPlans: [StudyPlan] {
-        allPlans.filter { $0.isCompleted }.suffix(10).reversed()
-    }
-
     private var weekSessionsCount: Int {
-        let weekAgo = IBLocalClock.calendar.date(byAdding: .day, value: -7, to: IBLocalClock.now) ?? .distantPast
-        return recentSessions.filter { $0.startDate >= weekAgo }.count
+        let week = StudyCalendarView.week(containing: now)
+        return recentSessions.filter { $0.startDate >= week.start && $0.startDate <= now }.count
     }
 
     var body: some View {
@@ -56,12 +64,11 @@ struct StudyPlannerView: View {
                     StudioPageHeader(
                         eyebrow: "Study cadence",
                         title: "Study sessions",
-                        subtitle: todayPlans.isEmpty ? "Plan a focused block, then turn the work into a review path you can trust." : (todayPlans.count == 1 ? "1 session is lined up for today." : "\(todayPlans.count) sessions are lined up for today."),
+                        subtitle: now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
                         symbol: "calendar.badge.clock",
                         tint: IBColors.accent
                     ) {
                         Button {
-                            selectedScheduleSlot = nil
                             presentedSheet = .newSession(nil)
                             IBHaptics.medium()
                         } label: {
@@ -74,9 +81,9 @@ struct StudyPlannerView: View {
                     }
 
                     HStack(spacing: 12) {
-                        StudioMetricTile(value: "\(todayPlans.count)", label: "Today", symbol: "calendar", tint: IBColors.inkTertiary, detail: todayPlans.isEmpty ? "Open space" : "Scheduled blocks")
-                        StudioMetricTile(value: "\(upcomingPlans.count)", label: "Upcoming", symbol: "clock.arrow.circlepath", tint: IBColors.accent, detail: "On your horizon")
-                        StudioMetricTile(value: "\(weekSessionsCount)", label: "This week", symbol: "checkmark.seal.fill", tint: IBColors.inkTertiary, detail: "Completed sessions")
+                        StudioMetricTile(value: "\(todayPlans.count)", label: "Left today", symbol: "calendar", tint: IBColors.inkTertiary, detail: "Scheduled sessions")
+                        StudioMetricTile(value: "\(upcomingPlans.count)", label: "Upcoming", symbol: "clock.arrow.circlepath", tint: IBColors.accent, detail: "Future sessions")
+                        StudioMetricTile(value: "\(weekSessionsCount)", label: "This week", symbol: "checkmark.seal.fill", tint: IBColors.inkTertiary, detail: "Logged sessions")
                     }
 
                     // Today's Sessions
@@ -85,12 +92,11 @@ struct StudyPlannerView: View {
                     }
 
                     // Calendar
-                    StudyCalendarView(plans: allPlans.filter { !$0.isFollowUpReview }) { plan in
+                    StudyCalendarView(now: now, plans: allPlans.filter { !$0.isFollowUpReview }) { plan in
                         openPlan(plan)
                     } onDeletePlan: { plan in
                         planPendingDeletion = plan
                     } onSchedule: { date in
-                        selectedScheduleSlot = date
                         presentedSheet = .newSession(date)
                     }
 
@@ -116,10 +122,13 @@ struct StudyPlannerView: View {
             }
             .background(IBColors.canvas)
             .navigationTitle("Study Planner")
-            .sheet(item: $presentedSheet, onDismiss: {
-                presentedSheet = nil
-                selectedScheduleSlot = nil
-            }) { sheet in
+            .task {
+                while !Task.isCancelled {
+                    now = IBLocalClock.now
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
+            .sheet(item: $presentedSheet) { sheet in
                 switch sheet {
                 case .newSession(let date):
                     NewStudySessionView(initialScheduledDate: date)
@@ -129,6 +138,12 @@ struct StudyPlannerView: View {
                     } else {
                         ActiveStudySessionView(plan: plan)
                     }
+                case .history(let session):
+                    historySheet(subject: session.subjectName, date: session.startDate, duration: session.durationFormatted,
+                                 scope: session.scopeSummary, notes: session.notes, xp: session.xpEarned)
+                case .completed(let plan):
+                    historySheet(subject: plan.subjectName, date: plan.scheduledDate, duration: "\(plan.durationMinutes) min planned",
+                                 scope: plan.selectionSummary, notes: plan.notes, xp: nil)
                 case .review(let session):
                     ReviewSessionView(filterSubject: subject(named: session.subjectName), reviewScopeSession: session)
                 }
@@ -262,55 +277,82 @@ struct StudyPlannerView: View {
             }
 
             ForEach(recentSessions.prefix(5), id: \.id) { session in
-                Button {
-                    presentedSheet = .review(session)
-                    IBHaptics.light()
-                } label: {
-                    HStack(spacing: 14) {
-                        Circle()
-                            .fill(IBColors.subjectColor(for: session.subjectName))
-                            .frame(width: 8, height: 8)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(session.subjectName)
-                                .font(.system(size: 13, weight: .medium))
-                            Text(session.scopeSummary)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                            HStack(spacing: 6) {
-                                if session.cardsReviewed > 0 {
-                                    Label("\(session.cardsReviewed)", systemImage: "square.stack")
+                HStack(spacing: 14) {
+                    Button {
+                        presentedSheet = .history(session)
+                    } label: {
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(IBColors.subjectColor(for: session.subjectName))
+                                .frame(width: 4, height: 42)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(session.subjectName).font(.headline)
+                                if !session.scopeSummary.isEmpty {
+                                    Text(session.scopeSummary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                                 }
-                                Label(session.durationFormatted, systemImage: "clock")
+                                HStack(spacing: 12) {
+                                    Text(session.startDate, format: .dateTime.day().month().hour().minute())
+                                    Label(session.durationFormatted, systemImage: "clock")
+                                    if session.xpEarned > 0 { Text("+\(session.xpEarned) XP") }
+                                    if session.cardsReviewed > 0 {
+                                        Label("\(session.cardsReviewed)", systemImage: "square.stack")
+                                    }
+                                }
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
                             }
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            if session.cardsReviewed > 0 { retentionBadge(session.retentionPercent) }
+                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                         }
-
-                        Spacer()
-
-                        if session.cardsReviewed > 0 {
-                            retentionBadge(session.retentionPercent)
-                        }
-
-                        VStack(spacing: 4) {
-                            Image(systemName: "arrow.clockwise.circle.fill")
-                                .foregroundStyle(IBColors.accent)
-                            Text("Revise")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(IBColors.accent)
-                        }
+                        .contentShape(Rectangle())
                     }
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.secondary.opacity(0.04))
-                    )
+                    .buttonStyle(.plain)
+                    .help("View session details")
+                    Button("Revise") {
+                        presentedSheet = .review(session)
+                        IBHaptics.light()
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.plain)
+                .padding(14)
+                .glassCard(cornerRadius: IBRadius.md)
             }
         }
+    }
+
+    private func historySheet(subject: String, date: Date, duration: String, scope: String, notes: String?, xp: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(subject).font(.title2.bold())
+                Spacer()
+                Button("Done") { presentedSheet = nil }
+                    .keyboardShortcut(.cancelAction)
+            }
+            HStack(spacing: 16) {
+                Text(date, format: .dateTime.day().month().year().hour().minute())
+                Label(duration, systemImage: "clock")
+                if let xp, xp > 0 { Text("+\(xp) XP").foregroundStyle(IBColors.success) }
+            }
+            .foregroundStyle(.secondary)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !scope.isEmpty {
+                        Text("Topics").font(.headline)
+                        Text(scope)
+                    }
+                    if let notes, !notes.isEmpty {
+                        Text("Notes").font(.headline).padding(.top, 6)
+                        Text(notes)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+        }
+        .padding(24)
+        .frame(width: 540, height: 410)
     }
 
     // MARK: - Empty State
@@ -364,23 +406,8 @@ struct StudyPlannerView: View {
             .foregroundStyle(color)
     }
 
-    private func subjectColor(_ name: String) -> Color {
-        switch name {
-        case "English B": return IBColors.englishColor
-        case "Russian A Literature": return IBColors.russianColor
-        case "Biology": return IBColors.biologyColor
-        case "Mathematics AA": return IBColors.mathColor
-        case "Economics": return IBColors.economicsColor
-        case "Business Management": return IBColors.businessColor
-        case "Advanced Mathematics": return Color(hex: "8B5CF6")
-        case "Fundamentals of the Universe": return Color(hex: "6366F1")
-        case "Life", "Founder Academy", "Startups & Venture Capital": return Color(hex: "0EA5E9")
-        default: return .gray
-        }
-    }
-
     private func openPlan(_ plan: StudyPlan) {
-        presentedSheet = .plan(plan)
+        presentedSheet = .destination(for: plan, sessions: recentSessions)
         IBHaptics.light()
     }
 

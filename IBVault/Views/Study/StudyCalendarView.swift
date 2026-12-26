@@ -11,40 +11,40 @@ struct StudyCalendarView: View {
     let onSchedule: ((Date) -> Void)?
 
     @State private var selectedWeekOffset = 0
-    @State private var now = IBLocalClock.now
+    let now: Date
 
     init(
+        now: Date,
         plans: [StudyPlan],
         onTapPlan: @escaping (StudyPlan) -> Void,
         onDeletePlan: ((StudyPlan) -> Void)? = nil,
         onSchedule: ((Date) -> Void)? = nil
     ) {
+        self.now = now
         self.plans = plans
         self.onTapPlan = onTapPlan
         self.onDeletePlan = onDeletePlan
         self.onSchedule = onSchedule
     }
 
-    private var currentWeekStart: Date {
-        let calendar = IBLocalClock.calendar
-        let today = calendar.startOfDay(for: now)
-        let weekday = calendar.component(.weekday, from: today)
-        let mondayOffset = weekday == 1 ? -6 : 2 - weekday
-        return calendar.date(byAdding: .day, value: mondayOffset + selectedWeekOffset * 7, to: today) ?? today
+    private var week: DateInterval {
+        Self.week(containing: now, offset: selectedWeekOffset)
+    }
+
+    static func week(containing date: Date, offset: Int = 0, calendar: Calendar = IBLocalClock.calendar) -> DateInterval {
+        var mondayCalendar = calendar
+        mondayCalendar.firstWeekday = 2
+        let target = mondayCalendar.date(byAdding: .weekOfYear, value: offset, to: date) ?? date
+        return mondayCalendar.dateInterval(of: .weekOfYear, for: target) ?? DateInterval(start: target, duration: 0)
     }
 
     private var weekDays: [Date] {
-        (0..<7).compactMap { IBLocalClock.calendar.date(byAdding: .day, value: $0, to: currentWeekStart) }
+        (0..<7).compactMap { IBLocalClock.calendar.date(byAdding: .day, value: $0, to: week.start) }
     }
 
     private var weekPlans: [StudyPlan] {
-        let calendar = IBLocalClock.calendar
-        let start = calendar.startOfDay(for: currentWeekStart)
-        let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start
-        // Historical sessions remain part of the timeline. Completion is shown
-        // as state on the block; it must not make the session disappear when
-        // the learner navigates back to its week.
-        return plans.filter { $0.scheduledDate >= start && $0.scheduledDate < end }
+        let interval = week
+        return plans.filter { $0.scheduledDate >= interval.start && $0.scheduledDate < interval.end }
     }
 
     private var totalMinutes: Int { weekPlans.reduce(0) { $0 + $1.durationMinutes } }
@@ -70,13 +70,7 @@ struct StudyCalendarView: View {
                 .fill(IBColors.surface)
                 
         )
-        .task {
-            now = IBLocalClock.now
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                now = IBLocalClock.now
-            }
-        }
+
     }
 
     private var header: some View {
@@ -87,14 +81,14 @@ struct StudyCalendarView: View {
                 .frame(width: 22)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Week board").font(.callout.weight(.bold))
+                Text("Weekly schedule").font(.callout.weight(.bold))
                 Text(weekRange).font(.caption).foregroundStyle(IBColors.inkSecondary)
             }
 
             Spacer(minLength: 12)
 
             HStack(spacing: 14) {
-                calendarStat(value: "\(weekPlans.count)", label: "blocks")
+                calendarStat(value: "\(weekPlans.count)", label: weekPlans.count == 1 ? "session" : "sessions")
                 calendarStat(value: formatMinutes(totalMinutes), label: "planned")
             }
 
@@ -148,7 +142,7 @@ struct StudyCalendarView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 if dayPlans.isEmpty {
-                    Text(isToday ? "No session planned today" : "Open for a focused session")
+                    Text(isToday ? "No sessions today" : "")
                         .font(.callout)
                         .foregroundStyle(IBColors.inkSecondary)
                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -175,7 +169,7 @@ struct StudyCalendarView: View {
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(Color.clear)
+                .fill(isToday ? IBColors.accent.opacity(0.06) : Color.clear)
         )
     }
 
@@ -204,9 +198,11 @@ struct StudyCalendarView: View {
                         .foregroundStyle(IBColors.inkSecondary)
                 }
                 if plan.isCompleted {
-                    Image(systemName: "checkmark.circle.fill")
+                    Label("Completed", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .fixedSize()
                         .foregroundStyle(IBColors.success)
-                        .help("Completed session")
+                        .help("View completed session")
                 }
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
@@ -219,6 +215,8 @@ struct StudyCalendarView: View {
             .hoverHighlight()
         }
         .buttonStyle(IBPressStyle())
+        .help(plan.selectionSummary)
+        .accessibilityValue(plan.isCompleted ? "Completed" : "Scheduled")
         .contextMenu {
             if let onDeletePlan {
                 Button(role: .destructive) { onDeletePlan(plan) } label: {
@@ -231,7 +229,7 @@ struct StudyCalendarView: View {
 
     private var weekRange: String {
         let formatter = IBLocalClock.formatter(dateFormat: "d MMM")
-        return "\(formatter.string(from: currentWeekStart)) - \(formatter.string(from: weekDays.last ?? currentWeekStart))"
+        return "\(formatter.string(from: week.start)) - \(formatter.string(from: weekDays.last ?? week.start))"
     }
 
     private func defaultScheduleDate(on day: Date) -> Date {
@@ -255,35 +253,6 @@ struct StudyCalendarView: View {
         return "\(hours)h \(remainder)m"
     }
 
-    private func subjectAbbrev(_ name: String) -> String {
-        switch name {
-        case "English B": return "ENG"
-        case "Russian A Literature": return "RUS"
-        case "Biology": return "BIO"
-        case "Mathematics AA": return "MATH"
-        case "Economics": return "ECO"
-        case "Business Management": return "BUS"
-        case "Life": return "LIFE"
-        case "Advanced Mathematics": return "ADV MATH"
-        case "Fundamentals of the Universe": return "UNIVERSE"
-        default: return String(name.prefix(8)).uppercased()
-        }
-    }
-
-    private func subjectColor(_ name: String) -> Color {
-        switch name {
-        case "English B": return IBColors.inkTertiary
-        case "Russian A Literature": return IBColors.inkTertiary
-        case "Biology": return IBColors.inkTertiary
-        case "Mathematics AA": return IBColors.inkTertiary
-        case "Economics": return IBColors.inkTertiary
-        case "Business Management": return IBColors.inkTertiary
-        case "Life": return IBColors.inkTertiary
-        case "Advanced Mathematics": return IBColors.inkTertiary
-        case "Fundamentals of the Universe": return IBColors.inkTertiary
-        default: return IBColors.inkSecondary
-        }
-    }
 }
 
 // Retained as a pure compatibility helper for restored backups/tests that still
