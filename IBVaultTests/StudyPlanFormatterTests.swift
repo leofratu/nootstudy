@@ -5,6 +5,19 @@ import Foundation
 @Suite("Study Plan Formatter Tests")
 struct StudyPlanFormatterTests {
     @MainActor
+    @Test("Month grid includes full Monday weeks across years and leap days")
+    func monthGrid() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let december = try #require(calendar.date(from: DateComponents(year: 2024, month: 12, day: 31)))
+        let grid = StudyCalendarView.monthGrid(containing: december, calendar: calendar)
+        #expect(grid.count == 42)
+        #expect(grid.first == calendar.date(from: DateComponents(year: 2024, month: 11, day: 25)))
+        #expect(grid.last == calendar.date(from: DateComponents(year: 2025, month: 1, day: 5)))
+        let leapDay = try #require(calendar.date(from: DateComponents(year: 2024, month: 2, day: 29)))
+        #expect(StudyCalendarView.monthGrid(containing: leapDay, calendar: calendar).contains(leapDay))
+    }
+
+    @MainActor
     @Test("Weekly chart excludes future and prior-week logs and places Sunday last")
     func weekSummary() throws {
         let calendar = Calendar(identifier: .gregorian)
