@@ -19,6 +19,8 @@ struct RankLadderView: View {
         } / totalWeight
     }
 
+    @State private var showRanks = false
+
     private var nextStep: RankStep? {
         achieved.ordinal < RankStep.maxOrdinal ? RankStep(ordinal: achieved.ordinal + 1) : nil
     }
@@ -28,13 +30,15 @@ struct RankLadderView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             currentRank
-            VStack(alignment: .leading, spacing: 0) {
-                // Top of the ladder first, so you look up at what is ahead.
-                ForEach(Array(Rank.allCases.reversed()), id: \.rawValue) { rank in
-                    rankRow(rank)
+            DisclosureGroup("All ranks", isExpanded: $showRanks) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(Rank.allCases.reversed()), id: \.rawValue) { rank in
+                        rankRow(rank)
+                    }
                 }
+                .frame(maxWidth: 620)
             }
-            .frame(maxWidth: 620)
+            .animation(reduceMotion ? nil : IBAnimation.smooth, value: showRanks)
         }
     }
 

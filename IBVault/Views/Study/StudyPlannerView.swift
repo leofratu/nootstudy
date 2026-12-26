@@ -47,10 +47,6 @@ struct StudyPlannerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selection
 
-    private var summaryGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 0.10, green: 0.17, blue: 0.43), Color(red: 0.14, green: 0.28, blue: 0.78)],
-                       startPoint: .leading, endPoint: .trailing)
-    }
 
     private var motion: Animation? { reduceMotion ? nil : .smooth(duration: 0.26) }
     private var reveal: AnyTransition {
@@ -351,7 +347,7 @@ struct StudyPlannerView: View {
             }
             .foregroundStyle(.white)
             .padding(20)
-            .background(summaryGradient, in: RoundedRectangle(cornerRadius: 16))
+            .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
 
             VStack(spacing: 0) {
                 ForEach(entry.unit.topics, id: \.name) { topic in
@@ -465,7 +461,7 @@ struct StudyPlannerView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, compact ? 16 : 26)
         .padding(.vertical, 18)
-        .background(summaryGradient, in: RoundedRectangle(cornerRadius: 16))
+        .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var agenda: some View {

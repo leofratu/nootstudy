@@ -3,6 +3,26 @@ import Foundation
 import SwiftData
 @testable import IBVault
 
+@MainActor
+struct ActivityRangeTests {
+    @Test func chartIncludesWholeLocalDaysAcrossDaylightSaving() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        func day(_ month: Int, _ day: Int, hour: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour)))
+        }
+        let now = try day(3, 10, hour: 18)
+        let week = AnalyticsView.AnalyticsRange.sevenDays.days(through: now, calendar: calendar)
+        let month = AnalyticsView.AnalyticsRange.thirtyDays.days(through: now, calendar: calendar)
+        let first = try day(3, 4)
+        let tomorrow = try day(3, 11)
+        let monthStart = try day(2, 9)
+        #expect(week == first..<tomorrow)
+        #expect(month == monthStart..<tomorrow)
+        #expect(!AnalyticsView.AnalyticsRange.allTime.days(through: now, calendar: calendar).contains(tomorrow))
+    }
+}
+
 /// Daily review tests that exercise the opt-in limit declare it with this trait,
 /// so they never touch the real user defaults or race other tests.
 struct EnforcedDailyLimitTrait: TestTrait, SuiteTrait, TestScoping {

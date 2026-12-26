@@ -19,10 +19,10 @@ struct OnboardingView: View {
     }
 
     private let pages = [
-        (icon: "books.vertical.fill", title: "Your IB Study Hub", subtitle: "Everything you need in one place"),
-        (icon: "brain.head.profile", title: "Science-Backed Learning", subtitle: "Spaced repetition meets active recall"),
-        (icon: "chart.bar.doc.horizontal", title: "Your Starting Point", subtitle: "Mastery calibrated from your school evidence"),
-        (icon: "sparkles", title: "Ready to Begin", subtitle: "Your subjects and starting data are loaded")
+        (icon: "books.vertical.fill", title: "Welcome to Noot Study", subtitle: "Plan your week and pick up where you left off."),
+        (icon: "brain.head.profile", title: "Review at your pace", subtitle: "Your answers help set the next review date."),
+        (icon: "chart.bar.doc.horizontal", title: "Your starting point", subtitle: "See how school results inform your first estimates."),
+        (icon: "checkmark.circle", title: "Your subjects", subtitle: "You can change subjects and levels later in Settings.")
     ]
 
     private struct EvidenceRow: Identifiable {
@@ -55,59 +55,45 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer()
-
-            // Hero icon
-            ZStack {
-                RoundedRectangle(cornerRadius: 28)
-                    .fill(IBGradient.accent)
-                    .frame(width: 96, height: 96)
-                    .shadow(color: IBColors.accent.opacity(0.4), radius: 24, x: 0, y: 10)
-                Image(systemName: pages[safePageIndex].icon)
-                    .font(.system(size: 40, weight: .semibold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Image(systemName: pages[safePageIndex].icon).font(.title)
+                                .contentTransition(reduceMotion ? .identity : .opacity)
+                            Spacer()
+                            Text("Step \(safePageIndex + 1) of \(pages.count)").font(.callout.monospacedDigit())
+                        }
+                        Text(pages[safePageIndex].title).font(.system(size: 29, weight: .bold))
+                        Text(pages[safePageIndex].subtitle).font(.title3)
+                    }
                     .foregroundStyle(.white)
-            }
-            .padding(.bottom, 24)
-
-            // Title
-            VStack(spacing: 8) {
-                Text("IB Vault")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(IBColors.accent)
-                    .textCase(.uppercase)
-                    .tracking(2)
-
-                Text(pages[safePageIndex].title)
-                    .font(.system(size: 32, weight: .bold))
-
-                Text(pages[safePageIndex].subtitle)
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.bottom, 32)
-
-            // Page content
-            Group {
-                switch currentPage {
-                case 0: welcomeContent
-                case 1: scienceContent
-                case 2: masteryContent
-                default: subjectContent
+                    .padding(26)
+                    .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 18))
+                    Group {
+                        switch currentPage {
+                        case 0: welcomeContent
+                        case 1: scienceContent
+                        case 2: masteryContent
+                        default: subjectContent
+                        }
+                    }
+                    .id(currentPage)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6)))
                 }
+                .frame(maxWidth: 580)
+                .padding(32)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 40)
 
-            Spacer()
 
-            // Step dots + buttons
             VStack(spacing: 20) {
                 // Step indicators
                 HStack(spacing: 8) {
                     ForEach(0..<pages.count, id: \.self) { index in
-                        Circle()
-                            .fill(index == currentPage ? IBColors.accent : Color.secondary.opacity(0.3))
-                            .frame(width: index == currentPage ? 10 : 7, height: index == currentPage ? 10 : 7)
+                        Capsule()
+                            .fill(index <= currentPage ? IBColors.accent : Color.secondary.opacity(0.25))
+                            .frame(width: 42, height: 5)
                             .animation(reduceMotion ? nil : IBAnimation.snappy, value: currentPage)
                     }
                 }
@@ -121,7 +107,7 @@ struct OnboardingView: View {
                         .controlSize(.large)
                     }
 
-                    Button(currentPage < pages.count - 1 ? "Continue" : "Start Studying") {
+                    Button(isCompleting ? "Saving…" : currentPage < pages.count - 1 ? "Continue" : "Start studying") {
                         if currentPage < pages.count - 1 {
                             if reduceMotion { currentPage += 1 } else { withAnimation(IBAnimation.smooth) { currentPage += 1 } }
                             IBHaptics.light()
@@ -134,7 +120,7 @@ struct OnboardingView: View {
                     .disabled(isCompleting)
                 }
             }
-            .padding(.bottom, 40)
+            .padding(.bottom, 26)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
@@ -159,14 +145,14 @@ struct OnboardingView: View {
     private var welcomeContent: some View {
         VStack(spacing: 12) {
             featureRow(icon: "clock.arrow.circlepath", color: IBColors.accent,
-                      title: "Smart Scheduling",
-                      desc: "Cards appear when you're about to forget them")
+                      title: "Daily reviews",
+                      desc: "See which flashcards are due today.")
             featureRow(icon: "sparkles", color: IBColors.plum,
-                      title: "AI Study Companion",
-                      desc: "ARIA generates guides and analyses your progress")
+                      title: "Ask ARIA",
+                      desc: "Get a study guide or ask about a difficult topic.")
             featureRow(icon: "books.vertical", color: IBColors.warning,
-                      title: "Subject Library",
-                      desc: "All IB materials in one searchable workspace")
+                      title: "Browse your syllabus",
+                      desc: "Check off topics as you study and revisit past sessions.")
         }
     }
 

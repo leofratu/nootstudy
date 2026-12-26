@@ -5,6 +5,9 @@ import SwiftData
 struct DashboardView: View {
     @Environment(\.modelContext) private var context
     @Environment(ReviewQueueManager.self) private var queueManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Query(sort: \StudyPlan.scheduledDate) private var plans: [StudyPlan]
+    @State private var activePlan: StudyPlan?
     @Query private var profiles: [UserProfile]
     @Query private var subjects: [Subject]
     @Query(sort: \StudySession.endDate, order: .reverse) private var studySessions: [StudySession]
@@ -19,7 +22,7 @@ struct DashboardView: View {
     @State private var cachedEvidence: [EvidenceRow] = []
     @State private var dueRefreshTask: Task<Void, Never>?
 
-    private let metricColumns = Array(repeating: GridItem(.flexible(), spacing: 16), count: 4)
+    private let metricColumns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 4)
 
     private struct EvidenceRow: Identifiable {
         let subject: Subject
@@ -57,7 +60,7 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     dashboardHeader
-                    metricsGrid
+                    dailyOverview
                     focusGrid
                     subjectPortfolio(evidence: evidence)
                     footerRows(evidence: evidence)
@@ -75,6 +78,7 @@ struct DashboardView: View {
             }) {
                 ReviewSessionView(filterSubject: selectedSubjectForReview)
             }
+            .sheet(item: $activePlan) { plan in ActiveStudySessionView(plan: plan) }
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
@@ -104,7 +108,7 @@ struct DashboardView: View {
 
     private var dashboardHeader: some View {
         StudioPageHeader(
-            eyebrow: "Today",
+            eyebrow: IBLocalClock.now.formatted(.dateTime.weekday(.wide).day().month(.wide)),
             title: "\(greeting), \(profile?.studentName.isEmpty == false ? profile?.studentName ?? "" : "there")",
             subtitle: headerSubtitle,
             symbol: "rectangle.3.group"
@@ -199,41 +203,88 @@ struct DashboardView: View {
         return Int((total / Double(scored.count)) * 100)
     }
 
-    private var metricsGrid: some View {
-        LazyVGrid(columns: metricColumns, spacing: 16) {
-            StudioMetricTile(
-                value: "\(queueManager.reviewedTodayCount)",
-                label: "of \(queueManager.dailyGoal) card goal",
-                symbol: "rectangle.stack"
-            )
-            StudioMetricTile(
-                value: "\(dueBacklogCount)",
-                label: "Cards due",
-                symbol: "tray"
-            )
-            StudioMetricTile(
-                value: "\(newCardsCount)",
-                label: "Not yet studied",
-                symbol: "sparkles"
-            )
-            StudioMetricTile(
-                value: "\(profile?.activeStreak() ?? 0)",
-                label: "Day streak",
-                symbol: "flame"
-            )
+    private var dailyOverview: some View {
+        let reviewed = queueManager.reviewedTodayCount
+        let goal = queueManager.dailyGoal
+        let progress = min(1, Double(reviewed) / Double(max(goal, 1)))
+        let today = studySessions.filter { IBLocalClock.calendar.isDate($0.endDate, inSameDayAs: IBLocalClock.now) }
+        let minutes = Int(today.reduce(0) { $0 + max(0, $1.duration) } / 60)
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 20) {
+                ZStack {
+                    Circle().stroke(.white.opacity(0.2), lineWidth: 7)
+                    Circle().trim(from: 0, to: progress)
+                        .stroke(.white, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(reduceMotion ? nil : IBAnimation.smooth, value: progress)
+                    Text("\(Int(progress * 100))%").font(.headline.monospacedDigit())
+                }
+                .frame(width: 66, height: 66)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Daily review goal").font(.callout.weight(.medium))
+                    Text("\(reviewed) of \(goal) cards")
+                        .font(.system(size: 25, weight: .bold, design: .rounded))
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 6) {
+                    Label("\(profile?.activeStreak() ?? 0) day streak", systemImage: "flame.fill")
+                        .font(.headline)
+                    Text("\(minutes) min studied today").font(.callout)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(24)
+            .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
+
+            LazyVGrid(columns: metricColumns, spacing: 12) {
+                StudioMetricTile(value: "\(dueBacklogCount)", label: "Cards due", symbol: "tray")
+                StudioMetricTile(value: "\(newCardsCount)", label: "New cards", symbol: "square.stack")
+                StudioMetricTile(value: "\(today.count)", label: "Sessions today", symbol: "calendar")
+                StudioMetricTile(value: "\(today.reduce(0) { $0 + $1.xpEarned })", label: "Session XP today", symbol: "bolt.fill")
+            }
         }
     }
 
+    private var nextPlans: some View {
+        let upcoming = plans.filter { !$0.isFollowUpReview && ($0.isActive || $0.isUpcoming) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Up next").font(IBTypography.sectionTitle)
+                Spacer()
+                NavigationLink("Calendar") { StudyPlannerView() }.buttonStyle(.link)
+            }
+            if upcoming.isEmpty {
+                Text("No sessions scheduled.").foregroundStyle(.secondary)
+                NavigationLink("Plan a session") { StudyPlannerView() }.buttonStyle(.link)
+            }
+            ForEach(upcoming.prefix(3)) { plan in
+                Button { activePlan = plan } label: {
+                    HStack(spacing: 10) {
+                        Capsule().fill(IBColors.subjectColor(for: plan.subjectName)).frame(width: 4, height: 40)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(plan.subjectName).font(.headline)
+                            Text("\(plan.scheduledTimeFormatted) · \(plan.durationMinutes) min")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: plan.isActive ? "play.fill" : "chevron.right")
+                            .foregroundStyle(IBColors.accent)
+                    }
+                    .padding(.vertical, 4).contentShape(Rectangle()).hoverHighlight()
+                }
+                .buttonStyle(IBPressStyle())
+            }
+        }
+        .padding(20)
+        .surfaceCard()
+    }
+
     private var focusGrid: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) {
-                reviewFocus.frame(maxWidth: .infinity, alignment: .topLeading)
-                workspaceSignal.frame(width: 300, alignment: .topLeading)
-            }
-            VStack(spacing: 16) {
-                reviewFocus
-                workspaceSignal
-            }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 294), spacing: 16, alignment: .top)], spacing: 16) {
+            nextPlans
+            reviewFocus
+            workspaceSignal
         }
     }
 
@@ -300,12 +351,12 @@ struct DashboardView: View {
         let trimmed = greetingText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
         if let fallback = fallbackStudySignal { return fallback }
-        return "You're making steady progress — pick a subject below to keep the momentum."
+        return "Choose a subject to start studying."
     }
 
     private var fallbackStudySignal: String? {
         if queueManager.remainingDailyAllowance == 0 {
-            return "You've hit your daily limit. Take a break; the backlog can wait."
+            return "Your review limit resets tomorrow."
         }
         if !dueCards.isEmpty {
             let subjectCount = subjectCountWithDue

@@ -3,6 +3,7 @@ import SwiftUI
 struct TopicSelectionView: View {
     let subject: Subject
     @Binding var selection: Set<CardTopicSelection>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var search = ""
     @State private var expanded: Set<String> = []
 
@@ -19,9 +20,10 @@ struct TopicSelectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("\(selection.count) selected").font(IBTypography.caption).foregroundStyle(IBColors.inkSecondary)
+                Label("Topics", systemImage: "list.bullet.indent").font(IBTypography.sectionTitle)
                 Spacer()
                 if !selection.isEmpty {
+                    Text("\(selection.count) selected").font(.caption).foregroundStyle(IBColors.inkSecondary)
                     Button("Clear") { selection.removeAll() }.buttonStyle(.borderless)
                 }
             }
@@ -40,9 +42,11 @@ struct TopicSelectionView: View {
                         if !visible.isEmpty {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(unit.name)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(IBColors.inkTertiary)
-                                    .padding(.horizontal, 8)
+                                    .font(.headline)
+                                    .foregroundStyle(IBColors.ink)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(9)
+                                    .background(IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
                                     .padding(.bottom, 4)
                                 ForEach(visible, id: \.name) { topic in
                                     topicRow(topic)
@@ -86,7 +90,7 @@ struct TopicSelectionView: View {
                 .accessibilityValue(selected ? "Selected" : partialCount > 0 ? "Partially selected" : "Not selected")
                 if !topic.subtopics.isEmpty {
                     Button {
-                        withAnimation(IBAnimation.snappy) {
+                        withAnimation(reduceMotion ? nil : IBAnimation.smooth) {
                             if expanded.contains(topic.name) { expanded.remove(topic.name) }
                             else { expanded.insert(topic.name) }
                         }

@@ -5,6 +5,7 @@ struct RecallCardView: View {
     let card: StudyCard
     @Binding var revealed: Bool
     var onAnswer: (Bool) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedChoice: String?
     @State private var choiceOrder: [String] = []
     @State private var showHint = false
@@ -21,16 +22,23 @@ struct RecallCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(card.topicName) · \(card.cardStyle.label) · \(card.difficulty.rawValue)")
-                    .font(IBTypography.caption).foregroundStyle(IBColors.inkTertiary)
-                    .lineLimit(1)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(card.topicName).font(.headline).lineLimit(2)
+                    Text("\(card.cardStyle.label) · \(card.difficulty.rawValue)")
+                        .font(.callout).foregroundStyle(IBColors.inkSecondary)
+                }
                 Spacer()
                 if showMasteryPercent {
-                    Text("\(Int((ProficiencyTracker.masteryValue(for: card) * 100).rounded()))% · \(card.proficiency.stageName)")
-                        .font(IBTypography.caption).foregroundStyle(IBColors.inkTertiary)
+                    let mastery = Int((ProficiencyTracker.masteryValue(for: card) * 100).rounded())
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text("\(mastery)% mastery").font(.callout.weight(.semibold)).foregroundStyle(IBColors.accent)
+                        Text(card.proficiency.stageName).font(.caption).foregroundStyle(IBColors.inkSecondary)
+                    }
+                    .fixedSize()
                 }
             }
+            Divider()
             FormattedMessageContent(text: prompt)
                 .font(.system(size: 20, weight: .medium))
                 .textSelection(.enabled)
@@ -58,15 +66,20 @@ struct RecallCardView: View {
             if revealed {
                 Divider()
                 if let selectedChoice {
-                    Label(CardRecallPresentation.isCorrect(selectedChoice, answer: card.back) ? "Correct" : "Not quite — review the answer below",
+                    Label(CardRecallPresentation.isCorrect(selectedChoice, answer: card.back) ? "Correct" : "Check the answer below",
                           systemImage: CardRecallPresentation.isCorrect(selectedChoice, answer: card.back) ? "checkmark.circle.fill" : "xmark.circle")
                         .font(IBTypography.headline)
                         .foregroundStyle(CardRecallPresentation.isCorrect(selectedChoice, answer: card.back) ? IBColors.success : IBColors.coral)
                 }
-                FormattedMessageContent(text: card.back)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Answer").font(.headline).foregroundStyle(IBColors.accent)
+                    FormattedMessageContent(text: card.back)
+                        .textSelection(.enabled)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(IBColors.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6)))
                 if let url = card.sourceURL, let title = card.sourceTitle {
                     Link(destination: url) { Label(title, systemImage: "arrow.up.right") }
                         .font(IBTypography.caption)
@@ -83,7 +96,10 @@ struct RecallCardView: View {
         .foregroundStyle(IBColors.ink)
         .padding(24)
         .frame(maxWidth: .infinity, minHeight: 320, alignment: .topLeading)
-        .surfaceCard()
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 18))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: revealed)
+        .animation(reduceMotion ? nil : IBAnimation.page, value: selectedChoice)
+        .animation(reduceMotion ? nil : IBAnimation.page, value: showHint)
         .onAppear { resetChoices() }
         .onChange(of: card.id) { _, _ in resetChoices() }
     }
@@ -103,7 +119,9 @@ struct RecallCardView: View {
         } label: {
             HStack(alignment: .top, spacing: 14) {
                 Text(String(UnicodeScalar(65 + index)!)).font(IBTypography.mono)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 26, height: 26)
+                    .foregroundStyle((revealed && correct) || selected ? tint : IBColors.ink)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
                 Text(choice).font(IBTypography.body).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 if revealed && (correct || selected) {
@@ -114,7 +132,11 @@ struct RecallCardView: View {
             }
             .foregroundStyle(tint)
             .padding(12)
-            .background((revealed && correct) || selected ? IBColors.highlight : IBColors.surfaceRaised, in: RoundedRectangle(cornerRadius: IBRadius.md))
+            .background((revealed && correct) || selected ? tint.opacity(0.08) : IBColors.canvas, in: RoundedRectangle(cornerRadius: IBRadius.md))
+            .overlay {
+                RoundedRectangle(cornerRadius: IBRadius.md)
+                    .strokeBorder((revealed && correct) || selected ? tint : IBColors.border, lineWidth: 1)
+            }
             .contentShape(Rectangle())
             .hoverHighlight(cornerRadius: IBRadius.md)
         }

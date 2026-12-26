@@ -13,10 +13,17 @@ struct SubjectsGridView: View {
     @Query private var academicReports: [AcademicReportSnapshot]
     @State private var searchText = ""
 
-    private var sortedSubjects: [Subject] {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dueFirst = false
+
+    private func sortedSubjects(dueCounts: [UUID: Int]) -> [Subject] {
         subjects
             .filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
-            .sorted { $0.name < $1.name }
+            .sorted {
+                let left = dueCounts[$0.id] ?? 0
+                let right = dueCounts[$1.id] ?? 0
+                return dueFirst && left != right ? left > right : $0.name < $1.name
+            }
     }
 
     /// Whole-subject mastery is derived from review performance and imported
@@ -45,6 +52,7 @@ struct SubjectsGridView: View {
         // on every access).
         let dueCounts = dueCountBySubject
         let mastery = masteryBySubject
+        let sortedSubjects = self.sortedSubjects(dueCounts: dueCounts)
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -60,9 +68,25 @@ struct SubjectsGridView: View {
                     }
 
                     HStack(spacing: 16) {
-                        StudioMetricTile(value: "\(subjects.count)", label: "Subjects", symbol: "books.vertical.fill")
-                        StudioMetricTile(value: "\(averageMastery(mastery))%", label: "Average mastery", symbol: "chart.bar.fill")
-                        StudioMetricTile(value: "\(subjects.reduce(0) { $0 + (dueCounts[$1.id] ?? 0) })", label: "Cards due", symbol: "clock.badge.exclamationmark")
+                        summaryMetric("\(dueCounts.values.reduce(0, +))", "Cards due")
+                        Divider().overlay(.white.opacity(0.25))
+                        summaryMetric("\(averageMastery(mastery))%", "Average mastery")
+                        Divider().overlay(.white.opacity(0.25))
+                        summaryMetric("\(subjects.count)", "Subjects")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(22)
+                    .foregroundStyle(.white)
+                    .background(IBGradient.studyHeader, in: RoundedRectangle(cornerRadius: 16))
+
+                    HStack {
+                        Text("Your courses").font(.title2.bold())
+                        Spacer()
+                        Picker("Sort subjects", selection: $dueFirst) {
+                            Text("Name").tag(false)
+                            Text("Most cards due").tag(true)
+                        }
+                        .labelsHidden().pickerStyle(.segmented).fixedSize()
                     }
 
                     if sortedSubjects.isEmpty {
@@ -85,6 +109,7 @@ struct SubjectsGridView: View {
                         }
                     }
                 }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: dueFirst)
                 .frame(maxWidth: 1240, alignment: .leading)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 24)
@@ -98,6 +123,15 @@ struct SubjectsGridView: View {
             .navigationTitle("Subjects")
             .searchable(text: $searchText, placement: .toolbar, prompt: "Find a subject")
         }
+    }
+
+    private func summaryMetric(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(.system(size: 29, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(label).font(.callout.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// Subject due-card counts keyed by subject id. Built once per render and
@@ -168,30 +202,60 @@ private struct SubjectLibraryTile: View {
     private var tint: Color { IBColors.subjectColor(for: subject.name) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Circle().fill(tint).frame(width: 8, height: 8)
-                    Text(subject.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(IBColors.ink)
-                        .lineLimit(1)
-                }
-                Text("\(subject.level) · \(subject.cards.count) cards · \(dueCount > 0 ? "\(dueCount) due" : "nothing due")")
-                    .font(IBTypography.caption)
-                    .foregroundStyle(IBColors.inkSecondary)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(subject.level)
+                    .font(.caption.bold()).foregroundStyle(tint)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                Text(subject.name).font(.title3.bold()).lineLimit(2)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             }
-            HStack(spacing: 10) {
-                MasteryBar(progress: mastery, height: 4, color: tint)
-                Text("\(Int(mastery * 100))%")
-                    .font(IBTypography.caption.monospacedDigit())
-                    .foregroundStyle(IBColors.inkSecondary)
+            VStack(spacing: 7) {
+                HStack {
+                    Text("Mastery").foregroundStyle(IBColors.inkSecondary)
+                    Spacer()
+                    Text("\(Int(mastery * 100))%").bold().monospacedDigit()
+                }
+                .font(.callout)
+                MasteryBar(progress: mastery, height: 7, color: tint)
+            }
+            HStack {
+                Label("\(subject.cards.count) cards", systemImage: "rectangle.stack")
+                Spacer()
+                Text(dueCount > 0 ? "\(dueCount) due" : "Nothing due")
+                    .foregroundStyle(dueCount > 0 ? IBColors.accent : IBColors.inkSecondary)
+                    .fontWeight(.semibold)
+            }
+            .font(.callout)
+            if let exam = subject.examDate {
+                Divider()
+                SubjectExamLabel(date: exam).font(.callout)
             }
         }
         .padding(18)
-        .surfaceCard()
-        .hoverHighlight(cornerRadius: IBRadius.card)
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 16))
+        .hoverHighlight(cornerRadius: 16)
         .contentShape(Rectangle())
+    }
+}
+
+struct SubjectExamLabel: View {
+    let date: Date
+
+    var body: some View {
+        let calendar = IBLocalClock.calendar
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: IBLocalClock.now),
+                                           to: calendar.startOfDay(for: date)).day ?? 0
+        HStack {
+            Label(date.formatted(.dateTime.day().month().year()), systemImage: "calendar")
+            Spacer()
+            if days > 0 {
+                Text(days == 1 ? "Exam tomorrow" : "Exam in \(days) days")
+            } else {
+                Text(days == 0 ? "Exam today" : "Past exam")
+            }
+        }
     }
 }
