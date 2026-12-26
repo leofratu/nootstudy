@@ -44,6 +44,13 @@ struct NewStudySessionView: View {
         self.initialScheduledDate = initialScheduledDate
     }
 
+    init(subject: Subject, topic: String) {
+        initialScheduledDate = nil
+        _selectedSubject = State(initialValue: subject)
+        _selectedTopics = State(initialValue: [topic])
+        _step = State(initialValue: 1)
+    }
+
     private var curriculum: [CurriculumUnit] {
         guard let subject = selectedSubject else { return [] }
         return SyllabusSeeder.curriculum(for: subject.name, level: subject.level)
