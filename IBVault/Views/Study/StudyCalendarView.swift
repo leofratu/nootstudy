@@ -12,15 +12,21 @@ struct StudyCalendarView: View {
 
     @State private var selectedWeekOffset = 0
     let now: Date
+    let remainingToday: Int
+    let upcoming: [StudyPlan]?
 
     init(
         now: Date,
         plans: [StudyPlan],
+        remainingToday: Int,
+        upcoming: [StudyPlan]?,
         onTapPlan: @escaping (StudyPlan) -> Void,
         onDeletePlan: ((StudyPlan) -> Void)? = nil,
         onSchedule: ((Date) -> Void)? = nil
     ) {
         self.now = now
+        self.remainingToday = remainingToday
+        self.upcoming = upcoming
         self.plans = plans
         self.onTapPlan = onTapPlan
         self.onDeletePlan = onDeletePlan
@@ -51,47 +57,40 @@ struct StudyCalendarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-
-            LazyVStack(spacing: 0) {
-                ForEach(Array(weekDays.enumerated()), id: \.element) { index, day in
-                    dayRow(day)
-                    if index < weekDays.count - 1 {
-                        Divider().padding(.leading, 86)
+            if let upcoming {
+                if upcoming.isEmpty {
+                    Text("No upcoming sessions.").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(28)
+                }
+                ForEach(upcoming) { plan in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(plan.scheduledDate, format: .dateTime.weekday().day().month().year())
+                            .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 10)
+                        planBlock(plan)
                     }
+                    .padding(10)
+                    if plan.id != upcoming.last?.id { Divider() }
+                }
+            } else {
+                header
+                Divider()
+                ForEach(weekDays, id: \.self) { day in
+                    dayRow(day)
+                    if day != weekDays.last { Divider().padding(.leading, 80) }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
         }
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(IBColors.surface)
-                
-        )
-
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "calendar.badge.clock")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(IBColors.accent)
-                .frame(width: 22)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Weekly schedule").font(.callout.weight(.bold))
-                Text(weekRange).font(.caption).foregroundStyle(IBColors.inkSecondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(weekRange).font(.headline)
+                Text("\(weekPlans.count) \(weekPlans.count == 1 ? "session" : "sessions")  ·  \(formatMinutes(totalMinutes)) planned")
+                    .font(.caption).foregroundStyle(IBColors.inkSecondary)
             }
-
-            Spacer(minLength: 12)
-
-            HStack(spacing: 14) {
-                calendarStat(value: "\(weekPlans.count)", label: weekPlans.count == 1 ? "session" : "sessions")
-                calendarStat(value: formatMinutes(totalMinutes), label: "planned")
-            }
-
+            Spacer()
             HStack(spacing: 6) {
                 Button { withAnimation(.snappy) { selectedWeekOffset -= 1 } } label: {
                     Image(systemName: "chevron.left")
@@ -116,14 +115,6 @@ struct StudyCalendarView: View {
         .padding(14)
     }
 
-    private func calendarStat(value: String, label: String) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            Text(value).font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(IBColors.ink)
-            Text(label).font(.caption2).foregroundStyle(IBColors.inkSecondary)
-        }
-        .frame(minWidth: 48, alignment: .trailing)
-    }
-
     private func dayRow(_ day: Date) -> some View {
         let isToday = IBLocalClock.calendar.isDate(day, inSameDayAs: now)
         let dayPlans = weekPlans.filter { IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: day) }
@@ -141,6 +132,9 @@ struct StudyCalendarView: View {
             .frame(width: 54, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 6) {
+                if isToday && remainingToday > 0 {
+                    Text("\(remainingToday) left today").font(.caption.bold()).foregroundStyle(IBColors.accent).padding(.leading, 10)
+                }
                 if dayPlans.isEmpty {
                     Text(isToday ? "No sessions today" : "")
                         .font(.callout)
@@ -166,9 +160,10 @@ struct StudyCalendarView: View {
                 .help("Schedule a study block on this day")
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 14)
         .background(
-            RoundedRectangle(cornerRadius: 6)
+            Rectangle()
                 .fill(isToday ? IBColors.accent.opacity(0.06) : Color.clear)
         )
     }
@@ -176,9 +171,9 @@ struct StudyCalendarView: View {
     private func planBlock(_ plan: StudyPlan) -> some View {
         return Button { onTapPlan(plan) } label: {
             HStack(spacing: 10) {
-                Circle()
+                Capsule()
                     .fill(IBColors.subjectColor(for: plan.subjectName))
-                    .frame(width: 8, height: 8)
+                    .frame(width: 4, height: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(plan.subjectName)
                         .font(.callout.weight(.semibold))
@@ -187,23 +182,22 @@ struct StudyCalendarView: View {
                     Text(plan.selectionSummary)
                         .font(.caption)
                         .foregroundStyle(IBColors.inkSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(timeLabel(plan.scheduledDate))
+                    Text(plan.isActive ? "Now" : timeLabel(plan.scheduledDate))
                         .font(.caption.weight(.semibold).monospacedDigit())
-                    Text("\(plan.durationMinutes)m")
-                        .font(.caption2.monospacedDigit())
+                    Text(formatMinutes(plan.durationMinutes))
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(IBColors.inkSecondary)
+                    if plan.isCompleted {
+                        Label("Completed", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(IBColors.success)
+                    }
                 }
-                if plan.isCompleted {
-                    Label("Completed", systemImage: "checkmark.circle.fill")
-                        .font(.caption.weight(.medium))
-                        .fixedSize()
-                        .foregroundStyle(IBColors.success)
-                        .help("View completed session")
-                }
+                .fixedSize()
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(IBColors.inkSecondary)

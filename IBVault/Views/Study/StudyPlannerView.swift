@@ -35,90 +35,63 @@ struct StudyPlannerView: View {
     @State private var presentedSheet: PresentedSheet?
     @State private var planPendingDeletion: StudyPlan?
 
-    private var upcomingPlans: [StudyPlan] {
-        // Today's plans are shown in their own section; excluding them here
-        // prevents a same-day plan appearing in both "Today" and "Upcoming".
-        allPlans.filter {
-            !$0.isFollowUpReview && ($0.isUpcoming || $0.isActive) &&
-                !IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: now)
-        }
-    }
 
-    private var todayPlans: [StudyPlan] {
-        let today = IBLocalClock.calendar.startOfDay(for: now)
-        let tomorrow = IBLocalClock.calendar.date(byAdding: .day, value: 1, to: today) ?? today
-        return allPlans.filter {
-            !$0.isFollowUpReview && $0.scheduledDate >= today && $0.scheduledDate < tomorrow && !$0.isCompleted
-        }
-    }
+    @State private var search = ""
+    @State private var showingUpcoming = false
 
-    private var weekSessionsCount: Int {
-        let week = StudyCalendarView.week(containing: now)
-        return recentSessions.filter { $0.startDate >= week.start && $0.startDate <= now }.count
+    struct WeekSummary {
+        let days: [Date]
+        let minutes: [Int]
+        let count: Int
+        let xp: Int
+
+        init(sessions: [StudySession], now: Date, calendar: Calendar = IBLocalClock.calendar) {
+            let start = StudyCalendarView.week(containing: now, calendar: calendar).start
+            let dates = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+            let logged = sessions.filter { $0.startDate >= start && $0.startDate <= now }
+            days = dates
+            minutes = dates.map { day in
+                let daily = logged.filter { calendar.isDate($0.startDate, inSameDayAs: day) }
+                return Int(daily.reduce(0) { $0 + max(0, $1.duration) } / 60)
+            }
+            count = logged.count
+            xp = logged.reduce(0) { $0 + $1.xpEarned }
+        }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    StudioPageHeader(
-                        eyebrow: "Study cadence",
-                        title: "Study sessions",
-                        subtitle: now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
-                        symbol: "calendar.badge.clock",
-                        tint: IBColors.accent
-                    ) {
-                        Button {
-                            presentedSheet = .newSession(nil)
-                            IBHaptics.medium()
-                        } label: {
-                            Label("New session", systemImage: "plus")
+            GeometryReader { proxy in
+                let wide = proxy.size.width >= 940
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        HStack {
+                            Text("Study sessions").font(.system(size: 29, weight: .bold))
+                            Spacer()
+                            Button {
+                                presentedSheet = .newSession(nil)
+                                IBHaptics.medium()
+                            } label: {
+                                Label("New session", systemImage: "plus")
+                                    .font(.headline).padding(.horizontal, 14).padding(.vertical, 9)
+                                    .foregroundStyle(.white)
+                                    .background(IBColors.accentFill, in: RoundedRectangle(cornerRadius: 9))
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut("n", modifiers: .command)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .tint(IBColors.accent)
-                        .keyboardShortcut("n", modifiers: .command)
+                        weeklyOverview(compact: proxy.size.width < 650)
+                        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
+                                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
+                        layout {
+                            agenda
+                            recentSessionsSection.frame(width: wide ? min(430, proxy.size.width * 0.38) : nil)
+                        }
                     }
-
-                    HStack(spacing: 12) {
-                        StudioMetricTile(value: "\(todayPlans.count)", label: "Left today", symbol: "calendar", tint: IBColors.inkTertiary, detail: "Scheduled sessions")
-                        StudioMetricTile(value: "\(upcomingPlans.count)", label: "Upcoming", symbol: "clock.arrow.circlepath", tint: IBColors.accent, detail: "Future sessions")
-                        StudioMetricTile(value: "\(weekSessionsCount)", label: "This week", symbol: "checkmark.seal.fill", tint: IBColors.inkTertiary, detail: "Logged sessions")
-                    }
-
-                    // Today's Sessions
-                    if !todayPlans.isEmpty {
-                        todaySection
-                    }
-
-                    // Calendar
-                    StudyCalendarView(now: now, plans: allPlans.filter { !$0.isFollowUpReview }) { plan in
-                        openPlan(plan)
-                    } onDeletePlan: { plan in
-                        planPendingDeletion = plan
-                    } onSchedule: { date in
-                        presentedSheet = .newSession(date)
-                    }
-
-                    // Upcoming
-                    if !upcomingPlans.isEmpty {
-                        upcomingSection
-                    }
-
-                    // Recent Sessions
-                    if !recentSessions.isEmpty {
-                        recentSessionsSection
-                    }
-
-                    // Empty state
-                    if allPlans.isEmpty && recentSessions.isEmpty {
-                        emptyState
-                    }
+                    .frame(maxWidth: 1240)
+                    .padding(proxy.size.width < 650 ? 16 : 26)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 1240, alignment: .leading)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, alignment: .center)
             }
             .background(IBColors.canvas)
             .navigationTitle("Study Planner")
@@ -169,156 +142,160 @@ struct StudyPlannerView: View {
         }
     }
 
-    // MARK: - Today
-    private var todaySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Today")
-                    .font(IBTypography.sectionTitle)
-                    .foregroundStyle(IBColors.ink)
+    private func weeklyOverview(compact: Bool) -> some View {
+        let stats = WeekSummary(sessions: recentSessions, now: now)
+        let total = stats.minutes.reduce(0, +)
+        let peak = max(1, stats.minutes.max() ?? 0)
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+                             : AnyLayout(HStackLayout(spacing: 30))
+        return layout {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("THIS WEEK").font(.caption.bold()).tracking(1.6)
+                Text(total >= 60 ? "\(total / 60)h \(total % 60)m" : "\(total) min")
+                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                Text("\(stats.count) \(stats.count == 1 ? "session" : "sessions")  ·  \(stats.xp) XP")
+                    .font(.callout.weight(.medium))
             }
-
-            ForEach(todayPlans, id: \.id) { plan in
-                planRow(plan)
-            }
-        }
-    }
-
-    // MARK: - Upcoming
-    private var upcomingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Upcoming")
-                    .font(IBTypography.sectionTitle)
-                    .foregroundStyle(IBColors.ink)
-                Spacer()
-                Text("\(upcomingPlans.count)")
-                    .font(IBTypography.caption.monospacedDigit())
-                    .foregroundStyle(IBColors.inkTertiary)
-            }
-
-            ForEach(upcomingPlans, id: \.id) { plan in
-                planRow(plan)
-            }
-        }
-    }
-
-    // MARK: - Plan Row
-    private func planRow(_ plan: StudyPlan) -> some View {
-        Button {
-            openPlan(plan)
-        } label: {
-            HStack(spacing: 14) {
-                Circle()
-                    .fill(IBColors.subjectColor(for: plan.subjectName))
-                    .frame(width: 8, height: 8)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(plan.subjectName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .help(plan.subjectName)
-                    HStack(spacing: 6) {
-                        Text(plan.selectionSummary.isEmpty ? plan.scheduleLabel : plan.selectionSummary)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .help(plan.selectionSummary.isEmpty ? plan.scheduleLabel : plan.selectionSummary)
-                        if plan.isFollowUpReview {
-                            Text("Review")
-                                .font(.system(size: 10, weight: .medium))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(IBColors.accent.opacity(0.1)))
-                                .foregroundStyle(IBColors.accent)
-                        }
+            .fixedSize()
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(stats.days.indices, id: \.self) { index in
+                    let date = stats.days[index]
+                    let value = stats.minutes[index]
+                    let today = IBLocalClock.calendar.isDate(date, inSameDayAs: now)
+                    VStack(spacing: 5) {
+                        Text(value > 0 ? "\(value)m" : "").font(.caption.monospacedDigit())
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(value > 0 ? Color.white : Color.white.opacity(0.26))
+                            .frame(maxWidth: 30)
+                            .frame(height: max(3, 56 * CGFloat(value) / CGFloat(peak)))
+                        Text(date, format: .dateTime.weekday(.abbreviated))
+                            .font(.caption.weight(today ? .bold : .regular))
+                            .underline(today)
                     }
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(plan.scheduledTimeFormatted)
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Text("\(plan.durationMinutes)m")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                }
-
-                if plan.isActive {
-                    Text("Now")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(IBColors.success.opacity(0.12)))
-                        .foregroundStyle(IBColors.success)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(.quaternary)
-                        .font(.system(size: 10, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide))), \(value) minutes")
                 }
             }
-            .padding(12)
-            .glassCard(cornerRadius: IBRadius.md)
-            .contentShape(Rectangle())
+            .frame(height: 102, alignment: .bottom)
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .padding(.horizontal, compact ? 16 : 26)
+        .padding(.vertical, 18)
+        .background(LinearGradient(colors: [Color(red: 0.10, green: 0.17, blue: 0.43), Color(red: 0.14, green: 0.28, blue: 0.78)],
+                                   startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: - Recent Sessions
+    private var agenda: some View {
+        let plans = allPlans.filter { !$0.isFollowUpReview }
+        let upcoming = plans.filter { $0.isUpcoming || $0.isActive }
+        let today = plans.filter { !$0.isCompleted && IBLocalClock.calendar.isDate($0.scheduledDate, inSameDayAs: now) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Schedule").font(.title2.bold())
+                Spacer()
+                Picker("Schedule", selection: $showingUpcoming) {
+                    Text("Week").tag(false)
+                    Text("Upcoming (\(upcoming.count))").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented).fixedSize()
+            }
+            StudyCalendarView(now: now, plans: plans, remainingToday: today.count,
+                              upcoming: showingUpcoming ? upcoming : nil) { plan in
+                openPlan(plan)
+            } onDeletePlan: { plan in
+                planPendingDeletion = plan
+            } onSchedule: { date in
+                presentedSheet = .newSession(date)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var matches: [StudySession] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return recentSessions }
+        return recentSessions.filter {
+            $0.subjectName.localizedStandardContains(term) || $0.scopeSummary.localizedStandardContains(term)
+                || ($0.notes?.localizedStandardContains(term) ?? false)
+        }
+    }
+
     private var recentSessionsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Recent")
-                    .font(IBTypography.sectionTitle)
-                    .foregroundStyle(IBColors.ink)
+        let results = matches
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("History").font(.title2.bold())
+                Spacer()
+                Text("\(results.count)").foregroundStyle(.secondary).monospacedDigit()
             }
-
-            ForEach(recentSessions.prefix(5), id: \.id) { session in
-                HStack(spacing: 14) {
-                    Button {
-                        presentedSheet = .history(session)
-                    } label: {
-                        HStack(spacing: 12) {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(IBColors.subjectColor(for: session.subjectName))
-                                .frame(width: 4, height: 42)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(session.subjectName).font(.headline)
-                                if !session.scopeSummary.isEmpty {
-                                    Text(session.scopeSummary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                                }
-                                HStack(spacing: 12) {
-                                    Text(session.startDate, format: .dateTime.day().month().hour().minute())
-                                    Label(session.durationFormatted, systemImage: "clock")
-                                    if session.xpEarned > 0 { Text("+\(session.xpEarned) XP") }
-                                    if session.cardsReviewed > 0 {
-                                        Label("\(session.cardsReviewed)", systemImage: "square.stack")
-                                    }
-                                }
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            if session.cardsReviewed > 0 { retentionBadge(session.retentionPercent) }
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
+            VStack(spacing: 0) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search subjects, topics or notes", text: $search).textFieldStyle(.plain)
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("Clear search")
                     }
-                    .buttonStyle(.plain)
-                    .help("View session details")
-                    Button("Revise") {
-                        presentedSheet = .review(session)
-                        IBHaptics.light()
-                    }
-                    .buttonStyle(.bordered)
                 }
                 .padding(14)
-                .glassCard(cornerRadius: IBRadius.md)
+                Divider()
+                if results.isEmpty {
+                    Text(recentSessions.isEmpty ? "Logged sessions will appear here." : "No matching sessions.")
+                        .foregroundStyle(.secondary).padding(24)
+                }
+                LazyVStack(spacing: 0) {
+                    ForEach(results, id: \.id) { session in
+                        historyRow(session)
+                        if session.id != results.last?.id { Divider().padding(.leading, 16) }
+                    }
+                }
             }
+            .frame(maxWidth: .infinity)
+            .background(IBColors.surface, in: RoundedRectangle(cornerRadius: 14))
         }
+    }
+
+    private func historyRow(_ session: StudySession) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                presentedSheet = .history(session)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Circle().fill(IBColors.subjectColor(for: session.subjectName)).frame(width: 8, height: 8)
+                        Text(session.subjectName).font(.headline).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if session.xpEarned > 0 {
+                            Text("+\(session.xpEarned) XP").font(.caption.bold()).foregroundStyle(IBColors.accent)
+                        }
+                    }
+                    if !session.scopeSummary.isEmpty {
+                        Text(session.scopeSummary).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    HStack(spacing: 6) {
+                        Text(session.startDate, format: .dateTime.day().month().hour().minute())
+                        Text("·")
+                        Text(session.durationFormatted)
+                        if session.cardsReviewed > 0 {
+                            Label("\(session.cardsReviewed)", systemImage: "square.stack")
+                            retentionBadge(session.retentionPercent)
+                        }
+                    }
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("View session details")
+            Button("Revise") {
+                presentedSheet = .review(session)
+                IBHaptics.light()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(14)
     }
 
     private func historySheet(subject: String, date: Date, duration: String, scope: String, notes: String?, xp: Int?) -> some View {
@@ -353,47 +330,6 @@ struct StudyPlannerView: View {
         }
         .padding(24)
         .frame(width: 540, height: 410)
-    }
-
-    // MARK: - Empty State
-    private var emptyState: some View {
-        VStack(spacing: 16) {
-            Spacer().frame(height: 20)
-
-            Image(systemName: "calendar.badge.plus")
-                .font(.system(size: 40, weight: .ultraLight))
-                .foregroundStyle(.tertiary)
-
-            Text("No study sessions yet")
-                .font(.system(size: 16, weight: .semibold))
-
-            Text("Create your first session. Pick a subject and topic,\nthen ARIA will build a personalised study plan.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-
-            Button {
-                presentedSheet = .newSession(nil)
-                IBHaptics.medium()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                    Text("Create First Session")
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .padding(.top, 4)
-
-            Spacer().frame(height: 20)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.secondary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [6]))
-        )
     }
 
     private func retentionBadge(_ percent: Int) -> some View {
