@@ -1011,6 +1011,7 @@ nonisolated struct StudyPlanBackup: Codable {
     let reviewScheduleOffsetsRaw: String?
     let prepareFlashcards: Bool?
     let planTasksJSON: String?
+    let pausedSessionData: Data?
 
     init(from plan: StudyPlan) {
         id = plan.id; subjectName = plan.subjectName; topicName = plan.topicName; subtopicName = plan.subtopicName
@@ -1020,6 +1021,7 @@ nonisolated struct StudyPlanBackup: Codable {
         reviewScheduleOffsetsRaw = plan.reviewScheduleOffsetsRaw
         prepareFlashcards = plan.prepareFlashcards
         planTasksJSON = plan.planTasksJSON
+        pausedSessionData = plan.pausedSessionData
     }
 
     func toModel() -> StudyPlan {
@@ -1043,6 +1045,7 @@ nonisolated struct StudyPlanBackup: Codable {
         plan.isCompleted = isCompleted
         plan.prepareFlashcards = prepareFlashcards ?? false
         plan.planTasksJSON = planTasksJSON
+        plan.pausedSessionData = pausedSessionData
         return plan
     }
 }

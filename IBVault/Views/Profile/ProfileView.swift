@@ -17,6 +17,7 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     profileBanner
                     statsGrid
+                    if let profile { streakMilestone(profile) }
                     rankProgressCard
                     achievementsCard
                     studyHeatmap
@@ -81,6 +82,37 @@ struct ProfileView: View {
     }
 
     // MARK: - Stats
+    private func streakMilestone(_ profile: UserProfile) -> some View {
+        let days = profile.activeStreak() % 7
+        let gap = profile.missedDays()
+        let studied = profile.lastStudyDate.map { Calendar.current.isDateInToday($0) } ?? false
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(studied ? "Studied today" : "Study today", systemImage: studied ? "checkmark.circle.fill" : "flame.fill")
+                    .font(.headline)
+                Spacer()
+                Label("\(7 - days) more \(days == 6 ? "day" : "days") to earn a freeze", systemImage: "snowflake")
+                    .foregroundStyle(IBColors.accent)
+            }
+            HStack(spacing: 5) {
+                ForEach(0..<7, id: \.self) { index in
+                    Capsule().fill(index < days ? IBColors.accent : Color.secondary.opacity(0.15))
+                }
+            }
+            .frame(height: 7).accessibilityHidden(true)
+            if gap > profile.streakFreezes {
+                Text("Your streak ended. You keep your freezes and can start again today.")
+            } else if gap > 0 {
+                Text("Study today to keep your streak. This uses \(gap) of your \(profile.streakFreezes) freezes.")
+            } else {
+                Text("Earn a freeze every 7 streak days. Each covers one missed day, and you only spend them if you can cover the whole gap.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(20)
+        .surfaceCard()
+    }
+
     private var statsGrid: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
             StudioMetricTile(value: "\(profile?.activeStreak() ?? 0)", label: "Current streak", symbol: "flame.fill")

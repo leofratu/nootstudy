@@ -17,6 +17,10 @@ struct ActiveStudySessionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sessionStartDate = Date()
     @State private var didStartSession = false
+    @State private var didExit = false
+    @State private var focusRemaining = 45 * 60
+    @State private var isBreak = false
+    @State private var lastSaved: Date?
     @State private var sessionControlStatus: String?
     @State private var isUpdatingDuration = false
     @State private var showExitConfirmation = false
@@ -271,15 +275,21 @@ struct ActiveStudySessionView: View {
             flashcardTask?.cancel()
             markingTask?.cancel()
             examGenerationTask?.cancel()
-            saveSessionNotes()
+            saveProgress()
+        }
+        .task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                saveProgress()
+            }
         }
         .interactiveDismissDisabled(!isSessionComplete)
         .confirmationDialog("Leave this study session?", isPresented: $showExitConfirmation, titleVisibility: .visible) {
-            Button("Save progress & leave") { finishSession(markPlanComplete: false) }
-            Button("Leave without logging", role: .destructive) { dismiss() }
+            Button("Log time & exit") { finishSession(markPlanComplete: false) }
+            Button("Discard timer & drafts", role: .destructive) { saveProgress(exit: true, discard: true) }
             Button("Keep studying", role: .cancel) {}
         } message: {
-            Text("Saving logs your time and practice answer. Either way the plan stays open, and cards you already rated keep their schedule, XP and streak credit.")
+            Text("Both options end this attempt. Your plan, notes and rated cards stay saved. To continue later, choose Keep studying and then Pause & exit.")
         }
         .sheet(isPresented: $showCompletionCheckIn) {
             completionCheckIn
@@ -383,11 +393,21 @@ struct ActiveStudySessionView: View {
                 .disabled(isUpdatingDuration || isCompletingSession)
                 .help("Add time without restarting the session")
 
-                Button(isCompletingSession ? "Saving…" : "Leave") { showExitConfirmation = true }
-                    .controlSize(.small)
-                    .disabled(isCompletingSession || isUpdatingDuration)
-                    .help("Leave the session")
-                    .keyboardShortcut(.cancelAction)
+                Button { saveProgress(exit: true) } label: {
+                    Label("Pause & exit", systemImage: "pause.fill")
+                }
+                .fixedSize()
+                .disabled(isCompletingSession || isUpdatingDuration || didExit)
+                .help("Save your place and stop the clock")
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+
+                Button { showExitConfirmation = true } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .buttonStyle(.plain)
+                .disabled(isCompletingSession || didExit)
+                .accessibilityLabel("Log time or discard this attempt")
+                .help("Log time or discard this attempt")
             }
             .padding(.horizontal, 20)
             .frame(height: 72)
@@ -500,7 +520,7 @@ struct ActiveStudySessionView: View {
 
             Spacer(minLength: 16)
 
-            FocusRhythmView()
+            FocusRhythmView(isBreak: $isBreak, remaining: $focusRemaining)
                 .padding(8)
                 .background(IBColors.canvas, in: RoundedRectangle(cornerRadius: 9))
                 .padding(.bottom, 12)
@@ -529,6 +549,11 @@ struct ActiveStudySessionView: View {
             completedTaskIDs: $completedTaskIDs,
             advice: sessionAdvice,
             resources: sessionResources,
+            startDate: sessionStartDate,
+            reviewed: reviewedCardCount,
+            noteCount: sessionNotes.split(whereSeparator: { $0.isWhitespace }).count,
+            hasAnswer: !examResponse.isEmpty,
+            selectedTab: $selectedTab,
             onStartTask: startTask
         )
     }
@@ -1130,6 +1155,7 @@ struct ActiveStudySessionView: View {
     private var bottomBarStatus: String {
         var parts: [String] = []
         if !generatedCards.isEmpty { parts.append("\(reviewedCardCount) of \(generatedCards.count) cards reviewed") }
+        if let lastSaved { parts.append("Saved \(lastSaved.formatted(date: .omitted, time: .shortened))") }
         return parts.isEmpty ? "Session in progress" : parts.joined(separator: " · ")
     }
 
@@ -1388,7 +1414,90 @@ struct ActiveStudySessionView: View {
     private func startTimer() {
         guard !didStartSession else { return }
         didStartSession = true
-        sessionStartDate = Date()
+        let now = Date()
+        sessionStartDate = now
+        guard let saved = plan.pausedSession else { return }
+        sessionStartDate = saved.resumedStart(at: now)
+        selectedTab = SessionTab(rawValue: saved.tab) ?? .plan
+        chatMessages = saved.messages.map { ($0.role, $0.text) }
+        didPrepareFlashcards = true
+        if let options = saved.options {
+            cardStudioOptions = options
+            flashcardBatchSize = options.count
+            flashcardDifficulty = options.difficulty
+        }
+        activeSessionID = saved.activeSessionID
+        completedTaskIDs = saved.completedTaskIDs
+        generatedCards = saved.generatedCards
+        cardRatings = saved.cardRatings
+        savedCardIDs = saved.savedCardIDs
+        persistedCardIDs = saved.persistedCardIDs
+        recordedRatingXP = saved.recordedRatingXP
+        revealedCards = saved.revealedCards
+        confidenceByScope = saved.confidenceByScope
+        examMarkdown = saved.examMarkdown
+        savedTestID = saved.savedTestID
+        examMaximumMarks = saved.examMaximumMarks
+        examResponse = saved.examResponse
+        examMarkScheme = saved.examMarkScheme
+        examGradingMarkdown = saved.examGradingMarkdown
+        chatInput = saved.chatInput
+        focusRemaining = saved.focusRemaining
+        isBreak = saved.isBreak
+        flashcardSelection = saved.flashcardSelection
+        flashcardTopicName = saved.flashcardTopicName
+        flashcardSubtopicName = saved.flashcardSubtopicName
+        sessionControlStatus = "Resumed with \(saved.timeLabel) of study time."
+    }
+
+    private func snapshot() -> PausedStudySession {
+        var saved = PausedStudySession(elapsed: liveElapsed)
+        saved.tab = selectedTab.rawValue
+        saved.messages = chatMessages.map { .init(role: $0.role, text: $0.text) }
+        saved.options = cardStudioOptions
+        saved.activeSessionID = activeSessionID
+        saved.completedTaskIDs = completedTaskIDs
+        saved.generatedCards = generatedCards
+        saved.cardRatings = cardRatings
+        saved.savedCardIDs = savedCardIDs
+        saved.persistedCardIDs = persistedCardIDs
+        saved.recordedRatingXP = recordedRatingXP
+        saved.revealedCards = revealedCards
+        saved.confidenceByScope = confidenceByScope
+        saved.examMarkdown = examMarkdown
+        saved.savedTestID = savedTestID
+        saved.examMaximumMarks = examMaximumMarks
+        saved.examResponse = examResponse
+        saved.examMarkScheme = examMarkScheme
+        saved.examGradingMarkdown = examGradingMarkdown
+        saved.chatInput = chatInput
+        saved.focusRemaining = focusRemaining
+        saved.isBreak = isBreak
+        saved.flashcardSelection = flashcardSelection
+        saved.flashcardTopicName = flashcardTopicName
+        saved.flashcardSubtopicName = flashcardSubtopicName
+        return saved
+    }
+
+    private func saveProgress(exit: Bool = false, discard: Bool = false) {
+        guard didStartSession, !didExit, !isCompletingSession, !plan.isCompleted else { return }
+        let previous = plan.pausedSessionData
+        let notes = plan.notes
+        do {
+            if discard { plan.pausedSessionData = nil }
+            else { try plan.storePause(snapshot()) }
+            plan.notes = sessionNotes
+            try context.save()
+            lastSaved = Date()
+            if exit {
+                didExit = true
+                dismiss()
+            }
+        } catch {
+            plan.pausedSessionData = previous
+            plan.notes = notes
+            sessionControlStatus = "Couldn’t save your place. Try again. \(error.localizedDescription)"
+        }
     }
 
     // MARK: - Chat (Full ARIA Context)
@@ -1709,6 +1818,11 @@ struct ActiveStudySessionView: View {
                 ratingXP = XPCalculator.xp(forQualities: Array(cardRatings.values) + [quality], intensity: profile.studyIntensity)
                 profile.recordXP(ratingXP - recordedRatingXP)
             }
+            // Persist the review and its paid credit in the same transaction.
+            var saved = snapshot()
+            saved.recordedRatingXP = ratingXP
+            saved.cardRatings[generatedCard.id] = quality
+            try plan.storePause(saved)
             try context.save()
             recordedRatingXP = ratingXP
             cardRatings[generatedCard.id] = quality
@@ -1756,8 +1870,10 @@ struct ActiveStudySessionView: View {
         // Freeze the elapsed time first: every XP / duration / startDate read
         // below (and on the completion screen) must use this single snapshot,
         // not a still-running clock.
-        completedElapsed = max(0, IBLocalClock.now.timeIntervalSince(sessionStartDate))
+        let finishedAt = IBLocalClock.now
+        completedElapsed = max(0, finishedAt.timeIntervalSince(sessionStartDate))
         earnedCompletionBonus = markPlanComplete
+        plan.pausedSessionData = nil
         plan.isCompleted = markPlanComplete
         plan.notes = sessionNotes
 
@@ -1786,7 +1902,7 @@ struct ActiveStudySessionView: View {
             topicsCovered: topics.joined(separator: ", "),
             subtopicsCovered: plan.selectedSubtopicNames.joined(separator: ", "),
             startDate: sessionStartDate,
-            endDate: IBLocalClock.now,
+            endDate: finishedAt,
             cardsReviewed: reviewedCardCount,
             correctCount: correctReviewedCardCount,
             xpEarned: xpAwarded,
@@ -1819,6 +1935,7 @@ struct ActiveStudySessionView: View {
 
         do {
             try context.save()
+            didExit = true
             if markPlanComplete {
                 ARIAService.recordPlannedStudySession(
                     subjectName: plan.subjectName,
@@ -2364,10 +2481,10 @@ private struct FocusRhythmView: View {
         var duration: Int { self == .focus ? 45 * 60 : 15 * 60 }
     }
 
-    @State private var phase: Phase = .focus
-    @State private var remaining = 45 * 60
+    @Binding var isBreak: Bool
+    @Binding var remaining: Int
+    private var phase: Phase { isBreak ? .breakTime : .focus }
     @State private var isRunning = false
-    @State private var cycle = 1
 
     var body: some View {
         HStack(spacing: 6) {
@@ -2422,9 +2539,8 @@ private struct FocusRhythmView: View {
     }
 
     private func advance() {
-        phase = phase == .focus ? .breakTime : .focus
+        isBreak.toggle()
         remaining = phase.duration
-        if phase == .focus { cycle += 1 }
         isRunning = false
     }
 
@@ -2442,11 +2558,74 @@ private struct PlanPanelView: View {
     @Binding var completedTaskIDs: Set<UUID>
     let advice: String
     let resources: [LearningResource]
+    let startDate: Date
+    let reviewed: Int
+    let noteCount: Int
+    let hasAnswer: Bool
+    @Binding var selectedTab: ActiveStudySessionView.SessionTab
     let onStartTask: (StudyPlanTask) -> Void
+
+    private var focusSummary: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 18) {
+                TimelineView(.periodic(from: startDate, by: 15)) { tick in
+                    let minutes = max(0, Int(tick.date.timeIntervalSince(startDate) / 60))
+                    let fraction = min(1, Double(minutes) / Double(max(1, plan.durationMinutes)))
+                    ZStack {
+                        Circle().stroke(IBColors.accent.opacity(0.12), lineWidth: 6)
+                        Circle().trim(from: 0, to: fraction)
+                            .stroke(IBColors.accent, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        VStack(spacing: 0) {
+                            Text("\(minutes)").font(.title2.bold()).monospacedDigit()
+                            Text("min").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 68, height: 68)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(minutes) of \(plan.durationMinutes) minutes")
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("SESSION GOAL").font(.caption.bold()).tracking(1).foregroundStyle(IBColors.accent)
+                    Text(plan.selectedSubtopicNames.first ?? plan.topicName).font(.title2.bold()).lineLimit(2)
+                    Text("\(plan.durationMinutes) minutes · \(plan.subjectName)").foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            HStack(spacing: 12) {
+                shortcut(.flashcards, detail: reviewed == 0 ? "Make cards" : "\(reviewed) reviewed", color: IBColors.accent)
+                shortcut(.exam, detail: hasAnswer ? "Continue answer" : "Try a question", color: .orange)
+                shortcut(.notes, detail: noteCount == 0 ? "Write notes" : "\(noteCount) words", color: IBColors.success)
+            }
+        }
+        .padding(20)
+        .background(IBColors.surface, in: RoundedRectangle(cornerRadius: IBRadius.md))
+    }
+
+    private func shortcut(_ tab: ActiveStudySessionView.SessionTab, detail: String, color: Color) -> some View {
+        Button { selectedTab = tab } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: tab.icon).foregroundStyle(color)
+                    Text(tab.rawValue).font(.headline)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            .hoverHighlight()
+        }
+        .buttonStyle(IBPressStyle())
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                focusSummary
                 if !resources.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -2571,19 +2750,7 @@ private struct PlanPanelView: View {
                             Divider()
                         }
                     }
-                } else if plan.planMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Ready to study")
-                            .font(.system(size: 18, weight: .bold))
-                        Text("Ask Coach to explain a topic, try a practice question, or open Recall to make flashcards.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(3)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(cornerRadius: IBRadius.md)
-                } else {
+                } else if !plan.planMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     FormattedMessageContent(text: plan.planMarkdown)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)

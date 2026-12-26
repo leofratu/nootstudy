@@ -1,9 +1,38 @@
 import Testing
+import SwiftData
 import Foundation
 @testable import IBVault
 
 @Suite("Study Plan Formatter Tests")
 struct StudyPlanFormatterTests {
+    @MainActor
+    @Test("A backed up pause preserves earned time and review credit across days")
+    func resumeAfterBackup() throws {
+        let plan = StudyPlan(subjectName: "Biology", topicName: "Water", scheduledDate: Date(), durationMinutes: 60)
+        var draft = PausedStudySession(elapsed: 745.5)
+        draft.completedTaskIDs = [UUID()]
+        draft.recordedRatingXP = 12
+        draft.examResponse = "My draft"
+        try plan.storePause(draft)
+        let container = try ModelContainer(for: StudyPlan.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        container.mainContext.insert(plan)
+        try container.mainContext.save()
+        let reader = ModelContext(container)
+        let reopened = try #require(reader.fetch(FetchDescriptor<StudyPlan>()).first)
+        let data = try JSONEncoder().encode(StudyPlanBackup(from: reopened))
+        let copy = try JSONDecoder().decode(StudyPlanBackup.self, from: data).toModel()
+        let saved = try #require(copy.pausedSession)
+        let tomorrow = Date().addingTimeInterval(86400)
+        #expect(tomorrow.addingTimeInterval(20).timeIntervalSince(saved.resumedStart(at: tomorrow)) == 765.5)
+        #expect(saved.activeSessionID == draft.activeSessionID)
+        #expect(saved.completedTaskIDs == draft.completedTaskIDs)
+        #expect(saved.recordedRatingXP == 12)
+        #expect(saved.examResponse == draft.examResponse)
+        #expect(saved.timeLabel == "0:12:25")
+        copy.pausedSessionData = nil
+        #expect(copy.pausedSession == nil)
+    }
+
     @MainActor
     @Test("Unit coverage counts each topic once and ignores other subjects")
     func unitCoverage() throws {

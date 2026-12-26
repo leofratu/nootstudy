@@ -433,7 +433,9 @@ struct DailyAllowanceRegressionTests {
         }
         ReviewDailyLimitPolicy.$prioritySubjectOverride.withValue("Biology") {
             manager.refreshDueCardsSynchronously(context: context)
-            #expect(manager.dueCards.map(\.id) == [olderBiology.id, newerBiology.id])
+            let expected: [UUID] = [olderBiology.id, newerBiology.id]
+            let actual = manager.dueCards.map(\.id)
+            #expect(actual == expected)
             #expect(manager.backlogCount(for: economics) == 1)
             #expect(manager.dueCount(for: economics) == 0)
         }
@@ -475,11 +477,15 @@ struct DailyAllowanceRegressionTests {
             ReviewDailyLimitPolicy.$prioritySubjectOverride.withValue("") {
                 ReviewDailyLimitPolicy.$reviewOrderOverride.withValue("spaced") {
                     manager.refreshDueCards(context: context)
-                    #expect(manager.dueCards.map(\.id) == [oldStrong.id])
+                    let expected: [UUID] = [oldStrong.id]
+                    let actual = manager.dueCards.map(\.id)
+                    #expect(actual == expected)
                 }
                 ReviewDailyLimitPolicy.$reviewOrderOverride.withValue("weakest") {
                     manager.refreshDueCards(context: context)
-                    #expect(manager.dueCards.map(\.id) == [newWeak.id])
+                    let expected: [UUID] = [newWeak.id]
+                    let actual = manager.dueCards.map(\.id)
+                    #expect(actual == expected)
                 }
             }
         }

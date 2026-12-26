@@ -30,7 +30,7 @@ struct RankLadderView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             currentRank
-            DisclosureGroup("All ranks", isExpanded: $showRanks) {
+            DisclosureGroup("All \(Rank.allCases.count) ranks", isExpanded: $showRanks) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(Rank.allCases.reversed()), id: \.rawValue) { rank in
                         rankRow(rank)

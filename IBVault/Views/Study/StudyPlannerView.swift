@@ -222,6 +222,25 @@ struct StudyPlannerView: View {
                 Spacer()
             }
             .background(alignment: .bottom) { Divider() }
+            ForEach(allPlans.filter { !$0.isCompleted && $0.pausedSessionData != nil }) { plan in
+                if let saved = plan.pausedSession {
+                    Button { openPlan(plan) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "play.circle.fill").font(.title).foregroundStyle(IBColors.accent)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Resume \(plan.subjectName)").font(.headline)
+                                Text(plan.selectionSummary).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Text(saved.timeLabel).monospacedDigit()
+                            Image(systemName: "chevron.right")
+                        }
+                        .padding(16)
+                        .surfaceCard()
+                    }
+                    .buttonStyle(IBPressStyle())
+                }
+            }
             if !showingUnits { weeklyOverview(compact: width < 650) }
             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
                               : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
