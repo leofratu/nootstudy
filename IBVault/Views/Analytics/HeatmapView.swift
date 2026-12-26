@@ -58,8 +58,8 @@ struct HeatmapView: View {
         let stats = StudyConsistency.compute(days: index, today: today, calendar: .current)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 28) {
-                stat("\(stats.currentStreak)", "day streak")
-                stat("\(stats.longestStreak)", "longest streak")
+                stat("\(stats.currentStreak)", "days in a row (no freezes)")
+                stat("\(stats.longestStreak)", "best run (no freezes)")
                 stat("\(stats.activeDays)", "active days")
                 stat(hoursLabel(stats.totalMinutes), "studied")
                 stat("\(stats.totalCards)", "cards reviewed")

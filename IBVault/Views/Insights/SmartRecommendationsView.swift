@@ -317,10 +317,8 @@ struct SmartRecommendationsView: View {
         }
         
         let mastery = masteryBySubject
-        let weakSubjects = subjects
-            .map { ($0, mastery[$0.id] ?? 0) }
-            .filter { $0.1 < 0.4 }
-            .sorted { $0.1 < $1.1 }
+        let scores: [(Subject, Double)] = subjects.map { ($0, mastery[$0.id] ?? 0) }
+        let weakSubjects = scores.filter { $0.1 < 0.4 }.sorted { $0.1 < $1.1 }
         
         if let weakest = weakSubjects.first {
             recs.append(StudyRecommendation(

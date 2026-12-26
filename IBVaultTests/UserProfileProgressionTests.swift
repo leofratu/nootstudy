@@ -99,7 +99,20 @@ struct UserProfileProgressionTests {
         #expect(profile.longestStreak == 7)
     }
 
-    @Test("A freeze is not spent for a longer absence than a single missed day")
+    @Test("Two freezes bridge two missed days once")
+    func twoMissedDays() {
+        let profile = UserProfile()
+        profile.currentStreak = 4
+        profile.streakFreezes = 2
+        profile.lastStudyDate = Calendar.current.date(byAdding: .day, value: -3, to: Date())
+        #expect(profile.activeStreak() == 4)
+        profile.checkAndUpdateStreak()
+        profile.checkAndUpdateStreak()
+        #expect(profile.currentStreak == 5)
+        #expect(profile.streakFreezes == 0)
+    }
+
+    @Test("An uncovered gap leaves the freeze balance intact")
     func freezeNotSpentForLongerGap() {
         let profile = UserProfile()
         profile.currentStreak = 5

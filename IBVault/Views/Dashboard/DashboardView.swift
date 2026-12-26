@@ -230,7 +230,8 @@ struct DashboardView: View {
     }
 
     private var nextPlans: some View {
-        let upcoming = plans.filter { !$0.isFollowUpReview && ($0.isActive || $0.isUpcoming) }
+        let upcoming = plans.filter { !$0.isCompleted && $0.pausedSessionData != nil }
+            + plans.filter { $0.pausedSessionData == nil && !$0.isFollowUpReview && ($0.isActive || $0.isUpcoming) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("Up next", systemImage: "calendar").font(IBTypography.sectionTitle)
@@ -250,11 +251,11 @@ struct DashboardView: View {
                             if !plan.selectionSummary.isEmpty {
                                 Text(plan.selectionSummary).font(.callout).lineLimit(1).help(plan.selectionSummary)
                             }
-                            Text("\(plan.scheduledTimeFormatted) · \(plan.durationMinutes) min")
+                            Text(plan.pausedSession.map { "Resume · \($0.timeLabel) saved" } ?? "\(plan.scheduledTimeFormatted) · \(plan.durationMinutes) min")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Image(systemName: plan.isActive ? "play.fill" : "chevron.right")
+                        Image(systemName: plan.isActive || plan.pausedSessionData != nil ? "play.fill" : "chevron.right")
                             .foregroundStyle(IBColors.accent)
                     }
                     .padding(.vertical, 4).contentShape(Rectangle()).hoverHighlight()

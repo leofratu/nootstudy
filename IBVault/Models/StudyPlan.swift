@@ -363,6 +363,48 @@ nonisolated struct StudyPlanDraft: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated struct PausedStudySession: Codable {
+    struct Message: Codable {
+        let role: String
+        let text: String
+    }
+
+    let elapsed: TimeInterval
+    var tab = "Focus"
+    var messages: [Message] = []
+    var options: CardGenerationOptions?
+    var activeSessionID: UUID = UUID()
+    var completedTaskIDs: Set<UUID> = []
+    var generatedCards: [CardDraft] = []
+    var cardRatings: [UUID: RecallQuality] = [:]
+    var savedCardIDs: Set<UUID> = []
+    var persistedCardIDs: [UUID: UUID] = [:]
+    var recordedRatingXP: Int = 0
+    var revealedCards: Set<Int> = []
+    var confidenceByScope: [String: Int] = [:]
+    var examMarkdown: String = ""
+    var savedTestID: UUID = UUID()
+    var examMaximumMarks: Int = 20
+    var examResponse: String = ""
+    var examMarkScheme: String = ""
+    var examGradingMarkdown: String = ""
+    var chatInput: String = ""
+    var focusRemaining: Int = 2700
+    var isBreak: Bool = false
+    var flashcardSelection: Set<CardTopicSelection> = []
+    var flashcardTopicName: String = ""
+    var flashcardSubtopicName: String = ""
+
+    func resumedStart(at now: Date) -> Date {
+        now.addingTimeInterval(-max(0, elapsed))
+    }
+
+    var timeLabel: String {
+        let seconds = Int(max(0, elapsed))
+        return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
+}
+
 @Model
 nonisolated final class StudyPlan {
     var id: UUID
@@ -382,6 +424,16 @@ nonisolated final class StudyPlan {
     // Optional for migration from stores created before this flag existed.
     var prepareFlashcards: Bool?
     var planTasksJSON: String?
+    var pausedSessionData: Data?
+
+    var pausedSession: PausedStudySession? {
+        guard let pausedSessionData else { return nil }
+        return try? JSONDecoder().decode(PausedStudySession.self, from: pausedSessionData)
+    }
+
+    func storePause(_ session: PausedStudySession) throws {
+        pausedSessionData = try JSONEncoder().encode(session)
+    }
     var flashcardOnly: Bool?
     var flashcardTargetCount: Int?
     var flashcardDifficultyRaw: String?

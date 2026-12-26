@@ -212,15 +212,18 @@ nonisolated final class UserProfile {
     /// The streak as it stands today. `currentStreak` only changes on study, so
     /// after missed days it still holds the number from before the gap.
     func activeStreak(now: Date = Date(), calendar: Calendar = .current) -> Int {
+        guard lastStudyDate != nil, missedDays(now: now, calendar: calendar) <= streakFreezes else { return 0 }
+        return currentStreak
+    }
+
+    func missedDays(now: Date = Date(), calendar: Calendar = .current) -> Int {
         guard let last = lastStudyDate else { return 0 }
         let days = calendar.dateComponents(
             [.day],
             from: calendar.startOfDay(for: last),
             to: calendar.startOfDay(for: now)
         ).day ?? 0
-        // Mirrors checkAndUpdateStreak: one missed day survives with a freeze.
-        if days <= 1 || (days == 2 && streakFreezes > 0) { return currentStreak }
-        return 0
+        return max(0, days - 1)
     }
 
     func checkAndUpdateStreak() {
@@ -235,8 +238,9 @@ nonisolated final class UserProfile {
             if diff == 1 {
                 currentStreak += 1
             } else if diff > 1 {
-                if streakFreezes > 0 && diff == 2 {
-                    streakFreezes -= 1
+                let needed = missedDays(now: today, calendar: calendar)
+                if streakFreezes >= needed {
+                    streakFreezes -= needed
                     currentStreak += 1
                 } else {
                     currentStreak = 1

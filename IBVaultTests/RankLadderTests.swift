@@ -5,11 +5,11 @@ import Foundation
 @Suite("Rank Ladder Tests")
 struct RankLadderTests {
 
-    @Test("The ladder has twenty ranks and sixty steps")
+    @Test("The ladder has 24 ranks and 72 steps")
     func ladderShape() {
-        #expect(Rank.allCases.count == 20)
+        #expect(Rank.allCases.count == 24)
         #expect(RankTier.allCases.count == 3)
-        #expect(RankStep.maxOrdinal == 59)
+        #expect(RankStep.maxOrdinal == 71)
     }
 
     @Test("Stored raw values still restore the same rank after the ladder grew")
@@ -48,21 +48,21 @@ struct RankLadderTests {
         let atBoundary = RankStep(forMastery: 1.0)
         #expect(atBoundary.rank == .universe)
         #expect(atBoundary.tier == .one)
-        #expect(atBoundary.ordinal == 59)
+        #expect(atBoundary.ordinal == 71)
 
-        let justBelow = RankStep(ordinal: 58)
+        let justBelow = RankStep(ordinal: 70)
         #expect(justBelow.rank == .universe)
         #expect(justBelow.tier == .two)
 
-        let cosmicWebTop = RankStep(ordinal: 56)
+        let cosmicWebTop = RankStep(ordinal: 68)
         #expect(cosmicWebTop.rank == .cosmicWeb)
         #expect(cosmicWebTop.tier == .one)
     }
 
     @Test("Mastery above the top of the ladder stays at Universe I")
     func aboveTopClamps() {
-        #expect(RankStep(forMastery: 1.0).ordinal == 59)
-        #expect(RankStep(forMastery: 99).ordinal == 59)
+        #expect(RankStep(forMastery: 1.0).ordinal == 71)
+        #expect(RankStep(forMastery: 99).ordinal == 71)
     }
 
     @Test("Tiers ascend III to II to I within a rank")
@@ -77,7 +77,7 @@ struct RankLadderTests {
     @Test("Steps order by ordinal")
     func stepsAreComparable() {
         #expect(RankStep(forMastery: 0.10) < RankStep(forMastery: 0.50))
-        #expect(max(RankStep(forMastery: 0.10), RankStep(forMastery: 0.50)).ordinal == 29)
+        #expect(max(RankStep(forMastery: 0.10), RankStep(forMastery: 0.50)).ordinal == 35)
     }
 
     @Test("Display name combines rank and tier numeral")

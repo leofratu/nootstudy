@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-nonisolated struct CardTopicSelection: Hashable, Identifiable, Sendable {
+nonisolated struct CardTopicSelection: Codable, Hashable, Identifiable, Sendable {
     let topic: String
     var subtopic: String = ""
     var id: String { topic + "\u{1F}" + subtopic }
@@ -31,7 +31,7 @@ nonisolated enum CardBatchError: Error, LocalizedError {
 
 /// Value drafts have no SwiftData relationships. Previewing or cancelling a
 /// batch must never autosave generated cards into the learner's library.
-nonisolated struct CardDraft: Identifiable, Sendable {
+nonisolated struct CardDraft: Codable, Identifiable, Sendable {
     var id = UUID()
     var topic: String
     var subtopic: String
