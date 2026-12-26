@@ -5,6 +5,27 @@ import Foundation
 @Suite("Study Plan Formatter Tests")
 struct StudyPlanFormatterTests {
     @MainActor
+    @Test("Unit coverage counts each topic once and ignores other subjects")
+    func unitCoverage() throws {
+        let bio = Subject(name: "Biology", level: "HL", accentColorHex: "10B981")
+        let now = Date()
+        func log(_ subject: String, _ names: String, _ start: Date) -> StudySession {
+            StudySession(subjectName: subject, topicsCovered: names, startDate: start,
+                         cardsReviewed: 0, correctCount: 0, xpEarned: 0)
+        }
+        let logs = [log("Biology", "A1.1 Water, A1.2 Nucleic acids", now),
+                    log("Biology", "A1.1 Water", now.addingTimeInterval(-600)),
+                    log("Life", "A1.1 Water", now.addingTimeInterval(60))]
+        let units = StudyPlannerView.UnitCoverage.overview(subject: bio, sessions: logs)
+        let first = try #require(units.first)
+        #expect(first.lastStudied.count == 2)
+        #expect(first.lastStudied["A1.1 Water"] == now)
+        #expect(first.sessions.count == 2)
+        #expect(first.topicSessions["A1.2 Nucleic acids"]?.map(\.id) == [logs[0].id])
+        #expect(units.dropFirst().allSatisfy { $0.sessions.isEmpty })
+    }
+
+    @MainActor
     @Test("History omits zero minutes for whole hours and preserves partial hours")
     func historyDuration() {
         let start = Date()
